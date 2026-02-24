@@ -1,0 +1,105 @@
+name: Build & Release
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v0.0.0-dev'
+  push:
+    tags:
+      - 'v*.*.*'
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # ---------------------------------------------------------------------------
+  #  Module (voice-relay-rs) — Linux 32-bit & 64-bit
+  # ---------------------------------------------------------------------------
+  build_module_linux:
+    name: Module (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+
+      - name: Install nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: i686-unknown-linux-gnu,x86_64-unknown-linux-gnu
+
+      - name: Build 32-bit
+        run: cd voice-relay-rs && cargo build --release --target i686-unknown-linux-gnu
+
+      - name: Build 64-bit
+        run: cd voice-relay-rs && cargo build --release --target x86_64-unknown-linux-gnu
+
+      - name: Strip debug symbols
+        run: |
+          strip voice-relay-rs/target/i686-unknown-linux-gnu/release/libvoice_relay_module.so
+          strip voice-relay-rs/target/x86_64-unknown-linux-gnu/release/libvoice_relay_module.so
+
+      - name: Rename binaries
+        run: |
+          cp voice-relay-rs/target/i686-unknown-linux-gnu/release/libvoice_relay_module.so \
+             gmsv_eightbit_linux.dll
+          cp voice-relay-rs/target/x86_64-unknown-linux-gnu/release/libvoice_relay_module.so \
+             gmsv_eightbit_linux64.dll
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: module-linux
+          path: |
+            gmsv_eightbit_linux.dll
+            gmsv_eightbit_linux64.dll
+
+  # ---------------------------------------------------------------------------
+  #  Daemon (voice-relay-daemon-rs) — Linux 64-bit
+  # ---------------------------------------------------------------------------
+  build_daemon_linux:
+    name: Daemon (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Build daemon
+        run: cd voice-relay-daemon-rs && cargo build --release --target x86_64-unknown-linux-gnu
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: daemon-linux
+          path: voice-relay-daemon-rs/target/x86_64-unknown-linux-gnu/release/voice-relay-daemon-rs
+
+  # ---------------------------------------------------------------------------
+  #  Create GitHub Release
+  # ---------------------------------------------------------------------------
+  release:
+    name: Create Release
+    needs: [build_module_linux, build_daemon_linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          files: |
+            module-linux/gmsv_eightbit_linux.dll
+            module-linux/gmsv_eightbit_linux64.dll
+            daemon-linux/voice-relay-daemon-rs
