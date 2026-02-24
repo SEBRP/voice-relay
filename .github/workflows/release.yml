@@ -35,13 +35,24 @@ jobs:
         with:
           targets: i686-unknown-linux-gnu,x86_64-unknown-linux-gnu
 
-      - name: Patch retour win64 ABI for 32-bit
+      - name: Patch retour ABI guards
         run: |
-          # Build 64-bit first to populate the cargo registry cache
           cd voice-relay-rs && cargo fetch --target x86_64-unknown-linux-gnu
-          # Find and patch retour's macros.rs to gate win64 behind x86_64
           RETOUR_DIR=$(find $HOME/.cargo/registry/src -type d -name 'retour-0.3*' | head -1)
-          sed -i 's|impl_hookable!(@impl_pair ($($nm : $ty),\*) (extern "win64"    fn($($ty),\*) -> Ret));|#[cfg(target_arch = "x86_64")] impl_hookable!(@impl_pair ($($nm : $ty),*) (extern "win64"    fn($($ty),*) -> Ret));|' "$RETOUR_DIR/src/macros.rs"
+          python3 -c "
+          path = '$RETOUR_DIR/src/macros.rs'
+          with open(path) as f:
+              content = f.read()
+          for abi in ['cdecl', 'stdcall', 'fastcall']:
+              content = content.replace(
+                  'impl_hookable!(@impl_pair (\$(\$nm : \$ty),*) (extern \"' + abi + '\"',
+                  '#[cfg(target_arch = \"x86\")]\n    impl_hookable!(@impl_pair (\$(\$nm : \$ty),*) (extern \"' + abi + '\"')
+          content = content.replace(
+              'impl_hookable!(@impl_pair (\$(\$nm : \$ty),*) (extern \"win64\"',
+              '#[cfg(target_arch = \"x86_64\")]\n    impl_hookable!(@impl_pair (\$(\$nm : \$ty),*) (extern \"win64\"')
+          with open(path, 'w') as f:
+              f.write(content)
+          "
 
       - name: Build 32-bit
         run: cd voice-relay-rs && cargo build --release --target i686-unknown-linux-gnu
