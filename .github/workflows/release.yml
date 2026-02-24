@@ -70,19 +70,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
       - name: Install nightly toolchain
         uses: dtolnay/rust-toolchain@nightly
         with:
-          targets: x86_64-unknown-linux-gnu
+          targets: x86_64-unknown-linux-musl
 
-      - name: Build daemon
-        run: cd voice-relay-daemon-rs && cargo build --release --target x86_64-unknown-linux-gnu
+      - name: Build daemon (static musl)
+        run: cd voice-relay-daemon-rs && cargo build --release --target x86_64-unknown-linux-musl
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: daemon-linux
-          path: voice-relay-daemon-rs/target/x86_64-unknown-linux-gnu/release/voice-relay-daemon-rs
+          path: voice-relay-daemon-rs/target/x86_64-unknown-linux-musl/release/voice-relay-daemon-rs
 
   # ---------------------------------------------------------------------------
   #  Create GitHub Release
