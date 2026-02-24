@@ -36,11 +36,11 @@ Shared library crate — the single source of truth for the wire format used bet
 Garry's Mod binary module (`cdylib`) loaded by the server at runtime via `require("voice-relay-rs")`. Hooks the engine's internal `SV_BroadcastVoiceData` function to intercept every outgoing voice packet.
 
 **How it works:**
-1. On load, opens the `engine` shared library and locates `SV_BroadcastVoiceData` (via symbol lookup on Linux, signature scanning on Windows)
-2. Installs a detour (function hook) that intercepts every voice broadcast
-3. For each voice packet, reads the speaker's SteamID64 directly from the `IClient` object (anti-spoof — ignores the client-supplied SteamID)
-4. Wraps the SteamID + voice data in the `voice-relay-protocol` frame and sends it via UDP to the configured daemon address
-5. Calls the original engine function so local voice chat still works normally
+1. On load, opens the `engine` shared library and locates `SV_BroadcastVoiceData` and `CGameClient::IsHearingClient` (via symbol lookup on Linux, signature scanning on Windows)
+2. Installs detours on both functions
+3. The `SV_BroadcastVoiceData` hook intercepts every voice broadcast, reads the speaker's SteamID64 directly from the `IClient` object (anti-spoof), wraps the SteamID + voice data in the `voice-relay-protocol` frame, and sends it via UDP to the configured daemon address
+4. The `IsHearingClient` hook intercepts voice routing decisions — for normal player voice it passes through to the engine, but for bot-injected daemon voice it consults a per-speaker routing table to decide which local players hear each remote speaker
+5. Calls the original engine functions so local voice chat still works normally
 
 **Lua API** (exposed under the global `eightbit` table):
 | Function | Description |
@@ -48,9 +48,26 @@ Garry's Mod binary module (`cdylib`) loaded by the server at runtime via `requir
 | `eightbit.SetBroadcastIP(ip)` | Set the daemon's IP address |
 | `eightbit.SetBroadcastPort(port)` | Set the daemon's UDP port |
 | `eightbit.EnableBroadcast(bool)` | Enable or disable voice relay |
+| `eightbit.AddBroadcastPlayer(sid64)` | Add a player (SteamID64 string) to the relay filter |
+| `eightbit.RemoveBroadcastPlayer(sid64)` | Remove a player from the relay filter |
+| `eightbit.IsBroadcastPlayer(sid64)` | Check if a player is in the relay filter |
+| `eightbit.ClearBroadcastPlayers()` | Remove all players from the relay filter |
 | `eightbit.GetBroadcastIP()` | Get the current target IP |
 | `eightbit.GetBroadcastPort()` | Get the current target port |
 | `eightbit.IsBroadcasting()` | Check if relay is active |
+| `eightbit.SetListenPort(port)` | Set the UDP port for receiving voice from the daemon |
+| `eightbit.GetListenPort()` | Get the current listen port |
+| `eightbit.StartListening()` | Start the background UDP receiver |
+| `eightbit.StopListening()` | Stop the background UDP receiver |
+| `eightbit.IsListening()` | Check if the receiver is running |
+| `eightbit.SetVoiceBot(entIndex, sid64)` | Register a bot for voice injection (cross-checks SteamID offset) |
+| `eightbit.GetVoiceBotIndex()` | Get the bot's entity index (or nil) |
+| `eightbit.GetCurrentSpeaker()` | Get the SteamID64 of the speaker currently being injected (or nil) |
+| `eightbit.AddVoiceTarget(speakerSID64, listenerSID64)` | Route a remote speaker's voice to a specific local player |
+| `eightbit.RemoveVoiceTarget(speakerSID64, listenerSID64)` | Remove a specific listener from a speaker's routing |
+| `eightbit.IsVoiceTarget(speakerSID64, listenerSID64)` | Check if a listener is targeted for a speaker |
+| `eightbit.ClearVoiceTargets(speakerSID64)` | Remove all listeners for a specific remote speaker |
+| `eightbit.ClearAllVoiceTargets()` | Clear the entire voice routing table |
 
 ### `voice-relay-daemon-rs`
 
@@ -83,7 +100,8 @@ Standalone relay daemon. Receives voice packets from any number of Gmod servers 
 - **Cross-server voice chat** — players on different Gmod servers hear each other in real time
 - **Zero-config peer discovery** — servers auto-register with the daemon on first packet, no IP allowlists or config files
 - **Anti-spoof SteamID** — the module reads the SteamID from the server-side `IClient` object, not from client-supplied data
-- **Non-intrusive hooking** — the detour calls the original engine function after relaying, so local voice chat is unaffected
+- **Per-listener voice routing** — the `IsHearingClient` hook lets you control exactly which local players hear each remote speaker via Lua
+- **Non-intrusive hooking** — detours call the original engine functions after processing, so local voice chat is unaffected
 - **Cross-platform** — Windows (x86 + x64 via signature scanning) and Linux (x64 via symbol lookup)
 - **Multiple signature fallbacks** — several IDA-style patterns per platform to support different Source engine builds
 - **Shared wire protocol** — both sides link against `voice-relay-protocol`, eliminating protocol drift
