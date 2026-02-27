@@ -68,17 +68,17 @@ jobs:
       - name: Rename binaries
         run: |
           cp voice-relay-rs/target/i686-unknown-linux-gnu/release/libvoice_relay_module.so \
-             gmsv_eightbit_linux.dll
+             gmsv_voice-relay-rs_linux.dll
           cp voice-relay-rs/target/x86_64-unknown-linux-gnu/release/libvoice_relay_module.so \
-             gmsv_eightbit_linux64.dll
+             gmsv_voice-relay-rs_linux64.dll
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: module-linux
           path: |
-            gmsv_eightbit_linux.dll
-            gmsv_eightbit_linux64.dll
+            gmsv_voice-relay-rs_linux.dll
+            gmsv_voice-relay-rs_linux64.dll
 
   # ---------------------------------------------------------------------------
   #  Daemon (voice-relay-daemon-rs) — Linux 64-bit
@@ -122,8 +122,8 @@ jobs:
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           files: |
-            module-linux/gmsv_eightbit_linux.dll
-            module-linux/gmsv_eightbit_linux64.dll
+            module-linux/gmsv_voice-relay-rs_linux.dll
+            module-linux/gmsv_voice-relay-rs_linux64.dll
             daemon-linux/voice-relay-daemon-rs
 
   # ---------------------------------------------------------------------------
