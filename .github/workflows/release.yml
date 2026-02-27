@@ -125,3 +125,25 @@ jobs:
             module-linux/gmsv_eightbit_linux.dll
             module-linux/gmsv_eightbit_linux64.dll
             daemon-linux/voice-relay-daemon-rs
+
+  # ---------------------------------------------------------------------------
+  #  Docker Image (attached to release as tarball)
+  # ---------------------------------------------------------------------------
+  docker:
+    name: Docker Image
+    needs: [release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -f voice-relay-daemon-rs/Dockerfile -t voice-relay-daemon:latest .
+
+      - name: Export image as tarball
+        run: docker save voice-relay-daemon:latest | gzip > voice-relay-daemon-docker.tar.gz
+
+      - name: Upload to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          files: voice-relay-daemon-docker.tar.gz
