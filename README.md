@@ -46,7 +46,7 @@ Garry's Mod binary module (`cdylib`) loaded by the server at runtime via `requir
 **Lua API** (exposed under the global `eightbit` table):
 | Function | Description |
 |---|---|
-| `eightbit.Connect(ip, port, listenPort)` | Connect to daemon, open sockets, start receiver, heartbeat, and bot management |
+| `eightbit.Connect(ip, port)` | Connect to daemon, open bidirectional UDP socket, start receiver, heartbeat, and bot management |
 | `eightbit.IsConnected()` | Check if currently connected to a daemon |
 | `eightbit.CrossServerVoice(steamid64, enabled)` | Enable/disable cross-server voice relay for a player (called from net message handler) |
 
@@ -59,10 +59,10 @@ The module internally manages a relay bot (NextBot) for voice injection — it s
 Standalone relay daemon. Receives voice packets from any number of Gmod servers and redistributes them to all other connected servers.
 
 **How it works:**
-1. Binds a UDP socket on a configurable port (default `4000`)
+1. Binds a UDP socket on a configurable port (default `4000`) using an async tokio runtime
 2. Auto-registers servers on first valid packet — no manual configuration needed
-3. When a voice packet arrives from server A, it is forwarded verbatim to servers B, C, D, …
-4. Servers that stop sending packets are automatically removed after 90 seconds
+3. When a voice packet arrives from server A, it is forwarded verbatim to servers B, C, D, … (replies go to the exact source address)
+4. Servers that stop sending packets are automatically removed after 90 seconds (via a proper async interval timer)
 5. Servers send `Heartbeat` packets every 60 seconds to stay registered
 6. Servers can send a `Disconnect` packet for immediate deregistration
 
@@ -98,7 +98,7 @@ Standalone relay daemon. Receives voice packets from any number of Gmod servers 
 - **Graceful disconnect** — servers can send an explicit disconnect packet for immediate removal
 - **Live terminal dashboard** — the daemon displays connections and logs in a ratatui-based TUI
 - **Runtime Lua configuration** — daemon address and ports can be configured at runtime from Gmod Lua via a single `Connect` call
-- **Minimal dependencies** — the protocol crate has zero deps; the module uses only `gmod` + `lazy_static`; the daemon uses only `ratatui` + `crossterm`
+- **Minimal dependencies** — the protocol crate has zero deps; the module uses only `gmod` + `lazy_static`; the daemon uses `tokio` + `ratatui` + `crossterm`
 - **Release-optimized** — both binaries are built with LTO; the daemon binary is stripped
 
 ## Building
