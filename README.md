@@ -1,146 +1,147 @@
-# voice-relay — Inter-Server Voice Chat for Garry's Mod
+# voice-relay — Cross-Server Voice Chat for Garry's Mod
 
-A system for relaying player voice chat between multiple Garry's Mod servers in real time. Players on one server can be heard by players on another, enabling cross-server voice communication.
+Real-time voice relay between multiple Garry's Mod servers. Players on one server are heard by players on another — each remote speaker gets their own in-game bot that plays back their voice.
 
-Built in Rust. Rewrite of the original [gm_8bit](gm_8bit/) C++ module.
+Built in Rust. ~2,400 lines across 3 crates + 84 lines of Lua. Production-ready on Linux, experimental on Windows.
 
 ## Architecture
 
 ```
-┌──────────────┐  UDP   ┌──────────────────┐  UDP   ┌──────────────┐
-│  Gmod Server │ ─────▶ │                  │ ─────▶ │  Gmod Server │
-│  (voice-relay-rs) │        │  voice-relay-daemon   │        │  (voice-relay-rs) │
-│              │ ◀───── │                  │ ◀───── │              │
-└──────────────┘        └──────────────────┘        └──────────────┘
-        │                       │                          │
-        └───────────────────────┴──────────────────────────┘
-                      voice-relay-protocol (shared)
+┌──────────────────┐         ┌────────────────────┐         ┌──────────────────┐
+│   Gmod Server A  │  UDP    │                    │  UDP    │   Gmod Server B  │
+│   (voice-relay-rs)    │ ──────▶ │   voice-relay-daemon    │ ──────▶ │   (voice-relay-rs)    │
+│                  │ ◀────── │   (Docker / TUI)   │ ◀────── │                  │
+└──────────────────┘         └────────────────────┘         └──────────────────┘
+         │                          │                              │
+         └──────────────────────────┴──────────────────────────────┘
+                          voice-relay-protocol (shared)
 ```
 
-Each Gmod server runs the **voice-relay-rs** binary module, which intercepts voice packets from the engine and sends them over UDP to a central **voice-relay-daemon-rs** relay server. The daemon forwards every voice packet to all other connected servers. Both sides share the wire protocol defined in **voice-relay-protocol**.
+**voice-relay-rs** hooks `SV_BroadcastVoiceData` on each Gmod server to intercept outgoing voice. Packets are framed with the shared wire protocol and sent over UDP to **voice-relay-daemon**, which relays them to every other connected server. On the receiving side, per-speaker NextBots are spawned automatically for voice playback. The wire format is defined once in **voice-relay-protocol** and linked by both sides.
 
 ## Crates
 
 ### `voice-relay-protocol`
 
-Shared library crate — the single source of truth for the wire format used between the module and the daemon. No runtime dependencies.
+Shared library crate — single source of truth for the wire format. Zero runtime dependencies.
 
-**Defines:**
-- Packet framing: `[4B magic "GM8B"] [1B version] [1B type] [payload...]`
-- `PacketType` enum: `Voice`, `Heartbeat`, `Disconnect`
-- Header construction and validation helpers
-- Voice payload layout: `[8B SteamID64 LE] [raw voice data]`
+- **Framing:** `[4B magic "GM8B"] [1B version] [1B type] [payload...]`
+- **Packet types:** `Voice` (0x01), `Heartbeat` (0x02), `Disconnect` (0x03), `DaemonHeartbeat` (0x04)
+- **Voice payload:** `[8B SteamID64 LE] [raw voice data]`
+- **Shared constants:** `MAX_PACKET_SIZE` (8192), `HEADER_SIZE`, `STEAMID_SIZE`
+- **Utilities:** `validate_header()` (with `HeaderError::VersionMismatch`), `build_header()`, `epoch_secs()`
 
 ### `voice-relay-rs`
 
-Garry's Mod binary module (`cdylib`) loaded by the server at runtime via `require("voice-relay-rs")`. Hooks the engine's internal `SV_BroadcastVoiceData` function to intercept every outgoing voice packet.
+Garry's Mod binary module (`cdylib`) loaded via `require("voice-relay-rs")`.
 
-**How it works:**
-1. On load, opens the `engine` shared library and locates `SV_BroadcastVoiceData` and `CGameClient::IsHearingClient` (via symbol lookup on Linux, signature scanning on Windows)
-2. Installs detours on both functions
-3. The `SV_BroadcastVoiceData` hook intercepts every voice broadcast, reads the speaker's SteamID64 directly from the `IClient` object (anti-spoof), wraps the SteamID + voice data in the `voice-relay-protocol` frame, and sends it via UDP to the configured daemon address
-4. The `IsHearingClient` hook intercepts voice routing decisions — for normal player voice it passes through to the engine, for bot-injected daemon voice all connected players hear the remote speaker
-5. Calls the original engine functions so local voice chat still works normally
-6. Sends heartbeat packets to the daemon every 60 seconds to stay registered
+**Voice sending:**
+1. Opens the `engine` shared library and locates `SV_BroadcastVoiceData` (symbol lookup on Linux, sig scan on Windows)
+2. Installs a detour — the hook reads the speaker's SteamID64 directly from the engine's `IClient` object (anti-spoof), wraps it with the voice data in a protocol frame, and sends it to the daemon
+3. Calls the original function so local voice still works
 
-**Lua API** (exposed under the global `eightbit` table):
+**Voice receiving:**
+1. UDP receiver thread validates incoming packets and enqueues voice data
+2. Per-speaker NextBots are spawned automatically (up to 20) — each remote speaker gets their own bot
+3. A `PlayerCanHearPlayersVoice` Lua hook routes remote audio to all connected players
+4. Voice is injected through the engine's original `SV_BroadcastVoiceData` via the stored detour
+
+**Reliability:**
+- 60-second heartbeats to the daemon, 90-second liveness check on `DaemonHeartbeat` responses
+- Immediate disconnect detection when daemon sends a `Disconnect` packet (graceful shutdown)
+- Auto-reconnect: after 120 seconds of lost contact, switches to 30-second reconnect cadence
+- `IsConnected()` reflects actual daemon reachability at all times
+
+**Bot management:**
+- Spawned on first voice from a remote speaker, removed after 5 minutes idle
+- Pending bots validated against the engine's `IClient` — retried up to 3 times
+- Slot-stolen detection: if a bot's engine SteamID changes, it's removed and respawned
+- All bots removed when the last real player disconnects
+
+**Lua API** (global `eightbit` table):
+
 | Function | Description |
 |---|---|
-| `eightbit.Connect(ip, port)` | Connect to daemon, open bidirectional UDP socket, start receiver, heartbeat, and bot management |
-| `eightbit.IsConnected()` | Check if currently connected to a daemon |
-| `eightbit.CrossServerVoice(steamid64, enabled)` | Enable/disable cross-server voice relay for a player (called from net message handler) |
+| `eightbit.Connect(ip, port)` | Connect to daemon — opens socket, starts receiver, heartbeat, bot management |
+| `eightbit.IsConnected()` | Whether the daemon is currently reachable |
+| `eightbit.CrossServerVoice(steamid64, enabled)` | Enable/disable cross-server voice relay for a player |
+| `eightbit.SetDebug(enabled)` | Toggle verbose debug logging |
+| `eightbit.GetDebug()` | Check if debug logging is enabled |
 
-The module internally manages a relay bot (NextBot) for voice injection — it spawns the bot when real players are present and removes it when the server empties.
+**Cross-server PTT:** Normal voice key (V) stays local-only. Hold **M** to transmit cross-server — the client Lua activates the microphone via `permissions.EnableVoiceChat` and notifies the server, which gates the relay.
 
-**Cross-server PTT:** Normal voice key (V) is local-only. Players hold **M** to transmit cross-server — the client-side script uses `permissions.EnableVoiceChat` to activate the microphone and sends a net message to the server, which gates the relay hook.
+**Platform support:**
+
+| Platform | Engine discovery | Notes |
+|---|---|---|
+| Linux x86 | `dlsym` + ELF32 `.symtab` fallback | Production-ready |
+| Linux x64 | `dlsym` + ELF64 `.symtab` fallback | Production-ready |
+| Windows x86 | Sig scan (3 patterns) + `thiscall` | Experimental — sigs unverified |
+| Windows x64 | Sig scan (1 pattern) + C ABI | Experimental — sigs unverified |
 
 ### `voice-relay-daemon-rs`
 
-Standalone relay daemon. Receives voice packets from any number of Gmod servers and redistributes them to all other connected servers.
+Standalone async relay daemon (tokio). Receives voice packets from any number of Gmod servers and redistributes them to all others.
 
 **How it works:**
-1. Binds a UDP socket on a configurable port (default `4000`) using an async tokio runtime
-2. Auto-registers servers on first valid packet — no manual configuration needed
-3. When a voice packet arrives from server A, it is forwarded verbatim to servers B, C, D, … (replies go to the exact source address)
-4. Servers that stop sending packets are automatically removed after 90 seconds (via a proper async interval timer)
-5. Servers send `Heartbeat` packets every 60 seconds to stay registered
-6. Servers can send a `Disconnect` packet for immediate deregistration
+1. Binds UDP on a configurable port (default `4000`)
+2. Auto-registers servers on first valid packet — zero configuration
+3. Voice packets from server A are forwarded verbatim to B, C, D, …
+4. Stale servers removed after 90 seconds of silence
+5. `Disconnect` packets trigger immediate deregistration
+6. `DaemonHeartbeat` sent to all peers every 60 seconds
+7. `Ctrl+C` sends `Disconnect` to all peers, then exits cleanly
 
 **Terminal UI** (ratatui):
-- **Top panel** — live connections table showing address, time since last packet (color-coded), and total packets relayed
-- **Bottom panel** — scrolling log with color-coded messages (green for connections, yellow for timeouts, red for errors)
-- Press `q` or `Esc` to quit
+- **Connections table** — address, time since last packet (color-coded), packets relayed
+- **Log panel** — timestamped, color-coded scrolling log
+- **Status bar** — log level buttons, keybind hints, Docker detach instructions
+- 3-tier log filter: **Info** → **Heartbeat** → **Verbose** (press `1`/`2`/`3` or `Tab`)
 
-**Usage:**
+**File logging:** All events written to `YYYY/MM/DD.log` with `[HH:MM:SS] [LEVEL]` timestamps. Directory configurable via `VOICE_RELAY_LOG_DIR` (default `/var/log/voice-relay`), mounted as `./logs` in docker-compose.
+
 ```bash
-# Default port 4000
-./voice-relay-daemon-rs
-
-# Custom port
-./voice-relay-daemon-rs 5000
+./voice-relay-daemon-rs          # default port 4000
+./voice-relay-daemon-rs 5000     # custom port
 ```
-
-## Features
-
-- **Cross-server voice chat** — players on different Gmod servers hear each other in real time
-- **Dedicated PTT keybind** — normal voice key stays local-only; hold M for cross-server voice via `permissions.EnableVoiceChat`
-- **Zero-config peer discovery** — servers auto-register with the daemon on first packet, no IP allowlists or config files
-- **Anti-spoof SteamID** — the module reads the SteamID from the server-side `IClient` object, not from client-supplied data
-- **Per-listener voice routing** — the `IsHearingClient` hook allows all connected players to hear remote speakers via the relay bot
-- **Non-intrusive hooking** — detours call the original engine functions after processing, so local voice chat is unaffected
-- **Automatic heartbeat** — the module sends heartbeat packets to the daemon every 60 seconds
-- **Bot lifecycle management** — the relay bot is only spawned when players are on the server, avoiding hibernation kicks
-- **Cross-platform** — Windows (x86 + x64 via signature scanning) and Linux (x64 via symbol lookup)
-- **Multiple signature fallbacks** — several IDA-style patterns per platform to support different Source engine builds
-- **Shared wire protocol** — both sides link against `voice-relay-protocol`, eliminating protocol drift
-- **Versioned framing** — magic bytes + version byte allow future protocol evolution without silent breakage
-- **Automatic stale peer cleanup** — servers that go silent for 90s are deregistered
-- **Graceful disconnect** — servers can send an explicit disconnect packet for immediate removal
-- **Live terminal dashboard** — the daemon displays connections and logs in a ratatui-based TUI
-- **Runtime Lua configuration** — daemon address and ports can be configured at runtime from Gmod Lua via a single `Connect` call
-- **Minimal dependencies** — the protocol crate has zero deps; the module uses only `gmod` + `lazy_static`; the daemon uses `tokio` + `ratatui` + `crossterm`
-- **Release-optimized** — both binaries are built with LTO; the daemon binary is stripped
 
 ## Building
 
-**Protocol + Daemon** (any platform):
+**Daemon** (any platform):
 ```bash
 cd voice-relay-daemon-rs
 cargo build --release
 ```
 
-**Gmod module** (must target the server's platform):
+**Gmod module** (must target the server's OS — requires Rust nightly):
 ```bash
 cd voice-relay-rs
-# Linux server
-cargo build --release --target x86_64-unknown-linux-gnu
-# Windows server (32-bit)
-cargo build --release --target i686-pc-windows-msvc
-# Windows server (64-bit)
-cargo build --release --target x86_64-pc-windows-msvc
+cargo build --release --target i686-unknown-linux-gnu         # Linux 32-bit
+cargo build --release --target x86_64-unknown-linux-gnu       # Linux 64-bit
+cargo build --release --target i686-pc-windows-msvc           # Windows 32-bit
+cargo build --release --target x86_64-pc-windows-msvc         # Windows 64-bit
 ```
-
-> **Note:** `voice-relay-rs` requires Rust nightly (for the `C-unwind` ABI).
 
 ## Docker
 
-The daemon can be deployed as a Docker container:
-
 ```bash
-# Build and run with docker compose
+# docker compose (includes log volume mount)
 cd voice-relay-daemon-rs
 docker compose up -d
 
-# Or build manually from project root
+# Attach to TUI / detach without stopping
+docker attach voice-relay-daemon
+# Ctrl+P, Ctrl+Q
+
+# Or build manually
 docker build -f voice-relay-daemon-rs/Dockerfile -t voice-relay-daemon .
-docker run -d -p 4000:4000/udp voice-relay-daemon
+docker run -d -p 4000:4000/udp -v ./logs:/var/log/voice-relay voice-relay-daemon
 ```
 
-A pre-built Docker image tarball (`voice-relay-daemon-docker.tar.gz`) is attached to each GitHub release. Load it with:
-
+Pre-built image tarballs (`voice-relay-daemon-docker.tar.gz`) are attached to GitHub releases:
 ```bash
 docker load < voice-relay-daemon-docker.tar.gz
-docker run -d -p 4000:4000/udp voice-relay-daemon
+docker run -d -p 4000:4000/udp -v ./logs:/var/log/voice-relay voice-relay-daemon
 ```
 
 ## License

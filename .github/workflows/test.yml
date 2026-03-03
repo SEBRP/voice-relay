@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Run tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Cache cargo registry & build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            voice-relay-protocol/target
+            voice-relay-daemon-rs/target
+          key: test-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: test-${{ runner.os }}-
+
+      - name: Test voice-relay-protocol
+        run: cargo test --manifest-path voice-relay-protocol/Cargo.toml
+
+      - name: Test voice-relay-daemon-rs
+        run: cargo test --manifest-path voice-relay-daemon-rs/Cargo.toml
