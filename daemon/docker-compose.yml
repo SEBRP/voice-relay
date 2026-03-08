@@ -1,0 +1,13 @@
+services:
+  daemon:
+    build:
+      context: ..
+      dockerfile: daemon/Dockerfile
+    container_name: voice-daemon
+    ports:
+      - "4000:4000/udp"
+    volumes:
+      - ./logs:/var/log/voice-daemon
+    tty: true
+    stdin_open: true
+    restart: unless-stopped

@@ -19,7 +19,7 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------------
-  #  Module (voice-relay-rs) — Linux 32-bit & 64-bit
+  #  Module — Linux 32-bit & 64-bit
   # ---------------------------------------------------------------------------
   build_module_linux:
     name: Module (Linux)
@@ -37,7 +37,7 @@ jobs:
 
       - name: Patch retour ABI guards
         run: |
-          cd voice-relay-rs && cargo fetch --target x86_64-unknown-linux-gnu
+          cd module && cargo fetch --target x86_64-unknown-linux-gnu
           RETOUR_DIR=$(find $HOME/.cargo/registry/src -type d -name 'retour-0.3*' | head -1)
           python3 -c "
           path = '$RETOUR_DIR/src/macros.rs'
@@ -55,33 +55,33 @@ jobs:
           "
 
       - name: Build 32-bit
-        run: cd voice-relay-rs && cargo build --release --target i686-unknown-linux-gnu
+        run: cd module && cargo build --release --target i686-unknown-linux-gnu
 
       - name: Build 64-bit
-        run: cd voice-relay-rs && cargo build --release --target x86_64-unknown-linux-gnu
+        run: cd module && cargo build --release --target x86_64-unknown-linux-gnu
 
       - name: Strip debug symbols
         run: |
-          strip voice-relay-rs/target/i686-unknown-linux-gnu/release/libvoice_relay_module.so
-          strip voice-relay-rs/target/x86_64-unknown-linux-gnu/release/libvoice_relay_module.so
+          strip module/target/i686-unknown-linux-gnu/release/libvoice-relay.so
+          strip module/target/x86_64-unknown-linux-gnu/release/libvoice-relay.so
 
       - name: Rename binaries
         run: |
-          cp voice-relay-rs/target/i686-unknown-linux-gnu/release/libvoice_relay_module.so \
-             gmsv_voice-relay-rs_linux.dll
-          cp voice-relay-rs/target/x86_64-unknown-linux-gnu/release/libvoice_relay_module.so \
-             gmsv_voice-relay-rs_linux64.dll
+          cp module/target/i686-unknown-linux-gnu/release/libvoice-relay_rs.so \
+             gmsv_voice-relay_linux.dll
+          cp module/target/x86_64-unknown-linux-gnu/release/libvoice-relay.so \
+             gmsv_voice-relay_linux64.dll
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: module-linux
           path: |
-            gmsv_voice-relay-rs_linux.dll
-            gmsv_voice-relay-rs_linux64.dll
+            gmsv_voice-relay_linux.dll
+            gmsv_voice-relay_linux64.dll
 
   # ---------------------------------------------------------------------------
-  #  Daemon (voice-relay-daemon-rs) — Linux 64-bit
+  #  Daemon — Linux 64-bit
   # ---------------------------------------------------------------------------
   build_daemon_linux:
     name: Daemon (Linux)
@@ -98,13 +98,13 @@ jobs:
           targets: x86_64-unknown-linux-musl
 
       - name: Build daemon (static musl)
-        run: cd voice-relay-daemon-rs && cargo build --release --target x86_64-unknown-linux-musl
+        run: cd daemon && cargo build --release --target x86_64-unknown-linux-musl
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: daemon-linux
-          path: voice-relay-daemon-rs/target/x86_64-unknown-linux-musl/release/voice-relay-daemon-rs
+          path: daemon/target/x86_64-unknown-linux-musl/release/daemon
 
   # ---------------------------------------------------------------------------
   #  Create GitHub Release
@@ -122,9 +122,9 @@ jobs:
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           files: |
-            module-linux/gmsv_voice-relay-rs_linux.dll
-            module-linux/gmsv_voice-relay-rs_linux64.dll
-            daemon-linux/voice-relay-daemon-rs
+            module-linux/gmsv_voice-relay_linux.dll
+            module-linux/gmsv_voice-relay_linux64.dll
+            daemon-linux/daemon
 
   # ---------------------------------------------------------------------------
   #  Docker Image (attached to release as tarball)
@@ -137,13 +137,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build Docker image
-        run: docker build -f voice-relay-daemon-rs/Dockerfile -t voice-relay-daemon:latest .
+        run: docker build -f daemon/Dockerfile -t daemon:latest .
 
       - name: Export image as tarball
-        run: docker save voice-relay-daemon:latest | gzip > voice-relay-daemon-docker.tar.gz
+        run: docker save daemon:latest | gzip > daemon-docker.tar.gz
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          files: voice-relay-daemon-docker.tar.gz
+          files: daemon-docker.tar.gz

@@ -24,13 +24,13 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            voice-relay-protocol/target
-            voice-relay-daemon-rs/target
+            protocol/target
+            daemon/target
           key: test-${{ runner.os }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
           restore-keys: test-${{ runner.os }}-
 
-      - name: Test voice-relay-protocol
-        run: cargo test --manifest-path voice-relay-protocol/Cargo.toml
+      - name: Test protocol
+        run: cargo test --manifest-path protocol/Cargo.toml
 
-      - name: Test voice-relay-daemon-rs
-        run: cargo test --manifest-path voice-relay-daemon-rs/Cargo.toml
+      - name: Test daemon
+        run: cargo test --manifest-path daemon/Cargo.toml
