@@ -1,6 +1,6 @@
 FROM rust:1.93-alpine AS builder
 
-RUN apk add --no-cache musl-dev openssh-client
+RUN apk add --no-cache musl-dev openssh-client git
 
 WORKDIR /build
 COPY protocol/ protocol/
