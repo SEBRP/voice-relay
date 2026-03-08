@@ -113,7 +113,7 @@ mod tests {
     #[test]
     fn build_header_voice() {
         let h = build_header(PacketType::Voice);
-        assert_eq!(&h[0..4], b"GM8B");
+        assert_eq!(&h[0..4], b"SEBV");
         assert_eq!(h[4], VERSION);
         assert_eq!(h[5], 0x01);
     }
@@ -185,7 +185,7 @@ mod tests {
 
     #[test]
     fn constants_are_consistent() {
-        assert_eq!(MAGIC, *b"GM8B");
+        assert_eq!(MAGIC, *b"SEBV");
         assert_eq!(HEADER_SIZE, 6);
         assert_eq!(STEAMID_SIZE, 8);
         assert_eq!(CHANNEL_SIZE, 2);
