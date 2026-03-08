@@ -11,8 +11,8 @@ use ratatui::widgets::{Block, Cell, Row, Table};
 use ratatui::DefaultTerminal;
 use tokio::sync::mpsc;
 
-use multi_server_shared::file_logger::FileLogger;
-use multi_server_shared::tui as shared_tui;
+use multi_server_common::file_logger::FileLogger;
+use multi_server_common::tui as shared_tui;
 use crate::server::{LogLevel, PeerInfo, ServerEvent};
 
 const MAX_LOG_LINES: usize = 1000;
