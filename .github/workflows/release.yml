@@ -76,14 +76,14 @@ jobs:
 
       - name: Strip debug symbols
         run: |
-          strip module/target/i686-unknown-linux-gnu/release/libvoice-relay.so
-          strip module/target/x86_64-unknown-linux-gnu/release/libvoice-relay.so
+          strip module/target/i686-unknown-linux-gnu/release/libvoice_relay.so
+          strip module/target/x86_64-unknown-linux-gnu/release/libvoice_relay.so
 
       - name: Rename binaries
         run: |
-          cp module/target/i686-unknown-linux-gnu/release/libvoice-relay_rs.so \
+          cp module/target/i686-unknown-linux-gnu/release/libvoice_relay.so \
              gmsv_voice-relay_linux.dll
-          cp module/target/x86_64-unknown-linux-gnu/release/libvoice-relay.so \
+          cp module/target/x86_64-unknown-linux-gnu/release/libvoice_relay.so \
              gmsv_voice-relay_linux64.dll
 
       - name: Upload artifacts
