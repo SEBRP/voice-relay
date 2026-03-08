@@ -1,24 +1,18 @@
 FROM rust:1.93-alpine AS builder
 
-RUN apk add --no-cache musl-dev openssh-client git
+RUN apk add --no-cache musl-dev git ca-certificates
 
 WORKDIR /build
 COPY protocol/ protocol/
 COPY daemon/ daemon/
 
-# Set up SSH for private repos
-RUN --mount=type=secret,id=ssh_key \
-    mkdir -p ~/.ssh && \
-    ssh-keyscan -H github.com >> ~/.ssh/known_hosts && \
-    cp /run/secrets/ssh_key ~/.ssh/id_rsa && \
-    chmod 600 ~/.ssh/id_rsa && \
-    git config --global url."git@github.com:".insteadOf "https://github.com/" && \
-    git config --global url.ssh://git@github.com/.insteadOf https://github.com/
-
-RUN --mount=type=secret,id=ssh_key \
+# Set up git credentials and compile a release binary
+RUN --mount=type=secret,id=git_token \
+    git config --global credential.helper store && \
+    echo "https://x-access-token:$(cat /run/secrets/git_token)@github.com" > ~/.git-credentials && \
     cd daemon && \
-    CARGO_NET_GIT_FETCH_WITH_CLI=true \
-    cargo build --release
+    CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build --release && \
+    rm ~/.git-credentials
 
 FROM alpine:3.21
 
