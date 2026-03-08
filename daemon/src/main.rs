@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use tokio::sync::{mpsc, watch};
 
-use multi_server_shared::file_logger;
+use multi_server_common::file_logger;
 use server::RelayServer;
 use tui::Tui;
 

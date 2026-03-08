@@ -277,7 +277,7 @@ dependencies = [
  "crossterm",
  "metrics",
  "metrics-exporter-prometheus",
- "multi-server-shared",
+ "multi-server-common",
  "protocol",
  "ratatui",
  "tokio",
@@ -950,7 +950,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "multi-server-shared"
+name = "multi-server-common"
 version = "0.1.0"
 dependencies = [
  "chrono",

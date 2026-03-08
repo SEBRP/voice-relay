@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "voice-relay-protocol"
+name = "protocol"
 version = "0.1.0"

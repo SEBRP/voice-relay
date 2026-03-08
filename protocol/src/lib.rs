@@ -1,11 +1,12 @@
-//! Wire protocol: `[4B "GM8B"] [1B version] [1B type] [payload]`
-//! Voice payload: `[8B SteamID64 LE] [raw voice data]`
+//! Wire protocol: `[4B "SEBV"] [1B version] [1B type] [payload]`
+//! Voice payload: `[8B SteamID64 LE] [2B channel LE] [raw voice data]`
 
-pub const MAGIC: [u8; 4] = *b"GM8B";
+pub const MAGIC: [u8; 4] = *b"SEBV";
 pub const VERSION: u8 = 1;
 
 pub const HEADER_SIZE: usize = 6;
 pub const STEAMID_SIZE: usize = 8;
+pub const CHANNEL_SIZE: usize = 2;
 pub const MAX_PACKET_SIZE: usize = 8192;
 
 pub fn epoch_secs() -> i64 {
@@ -187,6 +188,7 @@ mod tests {
         assert_eq!(MAGIC, *b"GM8B");
         assert_eq!(HEADER_SIZE, 6);
         assert_eq!(STEAMID_SIZE, 8);
-        assert!(MAX_PACKET_SIZE > HEADER_SIZE + STEAMID_SIZE);
+        assert_eq!(CHANNEL_SIZE, 2);
+        assert!(MAX_PACKET_SIZE > HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE);
     }
 }

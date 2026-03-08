@@ -3,7 +3,7 @@ use crate::warn;
 use crate::CONNECTED;
 use std::sync::atomic::Ordering;
 
-use protocol::{self as protocol, PacketType, HEADER_SIZE, STEAMID_SIZE};
+use protocol::{self as protocol, PacketType, HEADER_SIZE, STEAMID_SIZE, CHANNEL_SIZE};
 
 use crate::{DETOUR, NET};
 
@@ -127,14 +127,20 @@ unsafe fn relay_voice_packet(cl: *mut std::ffi::c_void, n_bytes: i32, data: *mut
     );
 
     // Only relay if cross-server voice is active for this speaker
-    if !crate::CROSS_SERVER_SPEAKERS.lock().unwrap().contains(&server_steamid) {
-        msg!(
-            "Relay: SteamID {} not in CROSS_SERVER_SPEAKERS (count={}), skipping",
-            server_steamid,
-            crate::CROSS_SERVER_SPEAKERS.lock().unwrap().len(),
-        );
-        return;
-    }
+    let channel = {
+        let speakers = crate::CROSS_SERVER_SPEAKERS.lock().unwrap();
+        match speakers.get(&server_steamid) {
+            Some(&ch) => ch,
+            None => {
+                msg!(
+                    "Relay: SteamID {} not in CROSS_SERVER_SPEAKERS (count={}), skipping",
+                    server_steamid,
+                    speakers.len(),
+                );
+                return;
+            }
+        }
+    };
 
     let net_guard = NET.lock().unwrap();
     let net = match net_guard.as_ref() {
@@ -144,11 +150,13 @@ unsafe fn relay_voice_packet(cl: *mut std::ffi::c_void, n_bytes: i32, data: *mut
 
     let payload_len = n_bytes as usize;
     let header = protocol::build_header(PacketType::Voice);
-    let mut relay_buf = vec![0u8; HEADER_SIZE + payload_len];
+    let mut relay_buf = vec![0u8; HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE + payload_len.saturating_sub(STEAMID_SIZE)];
 
     relay_buf[..HEADER_SIZE].copy_from_slice(&header);
     relay_buf[HEADER_SIZE..HEADER_SIZE + STEAMID_SIZE]
         .copy_from_slice(&server_steamid.to_le_bytes());
+    relay_buf[HEADER_SIZE + STEAMID_SIZE..HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE]
+        .copy_from_slice(&channel.to_le_bytes());
 
     if payload_len > STEAMID_SIZE {
         let voice_payload = unsafe {
@@ -157,8 +165,8 @@ unsafe fn relay_voice_packet(cl: *mut std::ffi::c_void, n_bytes: i32, data: *mut
                 payload_len - STEAMID_SIZE,
             )
         };
-        relay_buf[HEADER_SIZE + STEAMID_SIZE..].copy_from_slice(voice_payload);
-        msg!("Relay: sending {} voice bytes from {}", voice_payload.len(), server_steamid);
+        relay_buf[HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE..].copy_from_slice(voice_payload);
+        msg!("Relay: sending {} voice bytes from {} (channel {})", voice_payload.len(), server_steamid, channel);
     }
 
     match net.send(&relay_buf) {

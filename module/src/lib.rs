@@ -25,7 +25,7 @@ mod bots;
 #[cfg(target_os = "linux")]
 mod elf_util;
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -44,7 +44,7 @@ pub(crate) static VOICE_QUEUE: LazyLock<Arc<Mutex<VecDeque<VoicePacket>>>> =
     LazyLock::new(|| Arc::new(Mutex::new(VecDeque::new())));
 static RECEIVER: LazyLock<Mutex<Option<Receiver>>> = LazyLock::new(|| Mutex::new(None));
 pub(crate) static GET_CLIENT: LazyLock<Mutex<Option<voice_hook::GetClientFn>>> = LazyLock::new(|| Mutex::new(None));
-pub(crate) static CROSS_SERVER_SPEAKERS: LazyLock<Mutex<HashSet<u64>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+pub(crate) static CROSS_SERVER_SPEAKERS: LazyLock<Mutex<HashMap<u64, u16>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static HEARTBEAT_HANDLE: LazyLock<Mutex<Option<HeartbeatHandle>>> = LazyLock::new(|| Mutex::new(None));
 
 pub(crate) static SERVER_PTR: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
@@ -153,15 +153,17 @@ unsafe fn is_connected(lua: LuaState) -> i32 {
     1
 }
 
-/// voice_relay.CrossServerVoice(steamid64_string, enabled)
+/// voice_relay.CrossServerVoice(steamid64_string, enabled, channel)
+/// channel is an optional 2-byte routing number (0 if omitted)
 #[lua_function]
 unsafe fn cross_server_voice(lua: LuaState) -> i32 {
     let sid_str = lua.check_string(1).to_string();
     let enabled = lua.get_boolean(2);
+    let channel = lua.to_number(3) as u16; // returns 0.0 if arg is nil/absent
     if let Ok(steamid) = sid_str.parse::<u64>() {
         let mut speakers = CROSS_SERVER_SPEAKERS.lock().unwrap();
         if enabled {
-            speakers.insert(steamid);
+            speakers.insert(steamid, channel);
         } else {
             speakers.remove(&steamid);
         }
@@ -303,7 +305,7 @@ fn start_heartbeat() {
     let running_clone = running.clone();
 
     let thread = thread::spawn(move || {
-        let header = gprotocol::build_header(protocol::PacketType::Heartbeat);
+        let header = protocol::build_header(protocol::PacketType::Heartbeat);
         let mut state = DaemonState::Connected;
 
         while running_clone.load(Ordering::Relaxed) {

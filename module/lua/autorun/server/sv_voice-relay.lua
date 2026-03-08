@@ -30,9 +30,10 @@ util.AddNetworkString("voice-relay_cross")
 net.Receive("voice-relay_cross", function(_, ply)
     if not IsValid(ply) or ply:IsBot() then return end
     local enabled = net.ReadBool()
+    local channel = net.ReadUInt(16)
     local sid = ply:SteamID64()
     if sid then
-        voice_relay.CrossServerVoice(sid, enabled)
+        voice_relay.CrossServerVoice(sid, enabled, channel)
     end
 end)
 

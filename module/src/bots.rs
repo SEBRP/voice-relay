@@ -29,6 +29,7 @@ enum BotState {
 
 struct VoiceBot {
     remote_steamid: u64,
+    channel: u16,
     slot: i32,
     state: BotState,
     last_voice: Instant,
@@ -51,7 +52,7 @@ unsafe fn has_real_players(lua: LuaState) -> bool {
     count > 0
 }
 
-pub(crate) unsafe fn spawn_voice_bot(lua: LuaState, remote_steamid: u64, retries: u32) {
+pub(crate) unsafe fn spawn_voice_bot(lua: LuaState, remote_steamid: u64, channel: u16, retries: u32) {
     {
         let bots = VOICE_BOTS.lock().unwrap();
         if bots.len() >= MAX_VOICE_BOTS {
@@ -146,6 +147,9 @@ pub(crate) unsafe fn spawn_voice_bot(lua: LuaState, remote_steamid: u64, retries
     lua.push_string(&remote_steamid.to_string());
     lua.set_field(-2, lua_string!("voice_relay_speaker"));
 
+    lua.push_number(channel as f64);
+    lua.set_field(-2, lua_string!("voice_relay_channel"));
+
     lua.pop();
 
     let slot = ent_index - 1;
@@ -153,6 +157,7 @@ pub(crate) unsafe fn spawn_voice_bot(lua: LuaState, remote_steamid: u64, retries
     let mut bots = VOICE_BOTS.lock().unwrap();
     bots.insert(remote_steamid, VoiceBot {
         remote_steamid,
+        channel,
         slot,
         state: BotState::Pending { since: now, retries },
         last_voice: now,
@@ -320,9 +325,9 @@ pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
     }
 
     let mut injections: Vec<InjectionWork> = Vec::new();
-    let mut to_spawn: Vec<u64> = Vec::new();
+    let mut to_spawn: Vec<(u64, u16)> = Vec::new();
     let mut to_remove: Vec<(u64, i32)> = Vec::new();
-    let mut to_respawn: Vec<(u64, u32)> = Vec::new();
+    let mut to_respawn: Vec<(u64, u16, u32)> = Vec::new();
 
     {
         let mut bots = VOICE_BOTS.lock().unwrap();
@@ -354,17 +359,17 @@ pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
             }
 
             // Retry stuck pending bots
-            let stuck_pending: Vec<(u64, i32, u32)> = bots
+            let stuck_pending: Vec<(u64, u16, i32, u32)> = bots
                 .iter()
                 .filter_map(|(&sid, b)| match &b.state {
                     BotState::Pending { since, retries } if now.duration_since(*since) >= BOT_PENDING_TIMEOUT => {
-                        Some((sid, b.slot, *retries))
+                        Some((sid, b.channel, b.slot, *retries))
                     }
                     _ => None,
                 })
                 .collect();
 
-            for (sid, slot, retries) in stuck_pending {
+            for (sid, channel, slot, retries) in stuck_pending {
                 bots.remove(&sid);
                 to_remove.push((sid, slot));
                 if retries < BOT_PENDING_MAX_RETRIES {
@@ -373,7 +378,7 @@ pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
                         retries + 1,
                         BOT_PENDING_MAX_RETRIES,
                     );
-                    to_respawn.push((sid, retries + 1));
+                    to_respawn.push((sid, channel, retries + 1));
                 } else {
                     warn!(
                         "Voice bot for {sid} failed to become active after {} attempts, giving up",
@@ -402,7 +407,8 @@ pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
                     STAT_PACKETS_DROPPED.fetch_add(pkt_count as u64, Ordering::Relaxed);
                 }
             } else if available_slots > 0 {
-                to_spawn.push(steamid);
+                let channel = pkts.first().map(|p| p.channel).unwrap_or(0);
+                to_spawn.push((steamid, channel));
                 available_slots -= 1;
             } else {
                 let pkt_count = pkts.len();
@@ -418,13 +424,13 @@ pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
     }
 
     // Respawn stuck pending bots with incremented retry count
-    for (steamid, retries) in to_respawn {
-        spawn_voice_bot(lua, steamid, retries);
+    for (steamid, channel, retries) in to_respawn {
+        spawn_voice_bot(lua, steamid, channel, retries);
     }
 
     // Spawn new bots (re-locks VOICE_BOTS internally)
-    for steamid in to_spawn {
-        spawn_voice_bot(lua, steamid, 0);
+    for (steamid, channel) in to_spawn {
+        spawn_voice_bot(lua, steamid, channel, 0);
     }
 
     // Inject voice through active bots
@@ -443,13 +449,20 @@ pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
     // Handle bots whose slots were stolen — remove and respawn
     if !stolen_slots.is_empty() {
         let mut bots = VOICE_BOTS.lock().unwrap();
+        let stolen_with_channel: Vec<(u64, u16)> = stolen_slots
+            .iter()
+            .map(|sid| {
+                let channel = bots.get(sid).map(|b| b.channel).unwrap_or(0);
+                (*sid, channel)
+            })
+            .collect();
         for steamid in &stolen_slots {
             bots.remove(steamid);
         }
         drop(bots);
-        for steamid in stolen_slots {
+        for (steamid, channel) in stolen_with_channel {
             msg!("Respawning voice bot for {steamid} (slot was reused)");
-            spawn_voice_bot(lua, steamid, 0);
+            spawn_voice_bot(lua, steamid, channel, 0);
         }
     }
 

@@ -3,13 +3,14 @@ use std::net::UdpSocket;
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use std::thread;
 
-use protocol::{self as protocol, HeaderError, PacketType, HEADER_SIZE, MAX_PACKET_SIZE, STEAMID_SIZE};
+use protocol::{self as protocol, HeaderError, PacketType, HEADER_SIZE, MAX_PACKET_SIZE, STEAMID_SIZE, CHANNEL_SIZE};
 
 use crate::{msg, warn, CONNECTED, LAST_DAEMON_HEARTBEAT};
 const MAX_QUEUE_SIZE: usize = 2000;
 
 pub struct VoicePacket {
     pub speaker_steamid: u64,
+    pub channel: u16,
     pub voice_data: Vec<u8>,
 }
 
@@ -82,11 +83,11 @@ impl Receiver {
                     continue;
                 }
 
-                if data.len() < HEADER_SIZE + STEAMID_SIZE {
+                if data.len() < HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE {
                     warn!(
                         "Receiver: voice packet too short ({} bytes, need at least {})",
                         data.len(),
-                        HEADER_SIZE + STEAMID_SIZE,
+                        HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE,
                     );
                     continue;
                 }
@@ -96,11 +97,17 @@ impl Receiver {
                         .try_into()
                         .unwrap(),
                 );
-                let voice_data = data[HEADER_SIZE + STEAMID_SIZE..].to_vec();
+                let channel = u16::from_le_bytes(
+                    data[HEADER_SIZE + STEAMID_SIZE..HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE]
+                        .try_into()
+                        .unwrap(),
+                );
+                let voice_data = data[HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE..].to_vec();
 
                 msg!(
-                    "Receiver: voice from SteamID {} — {} bytes voice data",
+                    "Receiver: voice from SteamID {} channel {} — {} bytes voice data",
                     speaker_steamid,
+                    channel,
                     voice_data.len(),
                 );
 
@@ -112,6 +119,7 @@ impl Receiver {
                         );
                         q.push_back(VoicePacket {
                             speaker_steamid,
+                            channel,
                             voice_data,
                         });
                         crate::bots::STAT_PACKETS_RECEIVED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

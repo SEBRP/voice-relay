@@ -7,7 +7,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::time::{self, Duration};
 
-use protocol::{self as protocol, HeaderError, PacketType, HEADER_SIZE, MAX_PACKET_SIZE, STEAMID_SIZE};
+use protocol::{self as protocol, HeaderError, PacketType, HEADER_SIZE, MAX_PACKET_SIZE, STEAMID_SIZE, CHANNEL_SIZE};
 
 const STALE_TIMEOUT: Duration = Duration::from_secs(90);
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(10);
@@ -111,7 +111,7 @@ impl RelayServer {
 
         match ptype {
             PacketType::Voice => {
-                if data.len() < HEADER_SIZE + STEAMID_SIZE {
+                if data.len() < HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE {
                     self.log(LogLevel::Info, format!(
                         "Voice packet from {} too short ({} bytes)",
                         src,
@@ -125,10 +125,16 @@ impl RelayServer {
                         .try_into()
                         .unwrap(),
                 );
+                let channel = u16::from_le_bytes(
+                    data[HEADER_SIZE + STEAMID_SIZE..HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE]
+                        .try_into()
+                        .unwrap(),
+                );
                 self.log(LogLevel::Verbose, format!(
-                    "Voice from {} (SteamID: {}) — {} bytes payload",
+                    "Voice from {} (SteamID: {}, channel: {}) — {} bytes payload",
                     src,
                     steamid,
+                    channel,
                     data.len() - HEADER_SIZE,
                 ));
 
@@ -411,9 +417,10 @@ mod tests {
         server.handle_packet(&pkt, src).await;
         assert!(server.peers.is_empty(), "short voice packet should not register peer");
 
-        // Voice with header + 8-byte steamid — should be accepted
+        // Voice with header + 8-byte steamid + 2-byte channel — should be accepted
         let mut full_pkt = Vec::from(pkt);
-        full_pkt.extend_from_slice(&42u64.to_le_bytes());
+        full_pkt.extend_from_slice(&42u64.to_le_bytes()); // steamid
+        full_pkt.extend_from_slice(&0u16.to_le_bytes());  // channel
         full_pkt.extend_from_slice(&[0u8; 20]); // some audio data
         server.handle_packet(&full_pkt, src).await;
         assert_eq!(server.peers.len(), 1);
@@ -479,6 +486,7 @@ mod tests {
         // Build a voice packet from gs1
         let mut voice = Vec::from(protocol::build_header(PacketType::Voice));
         voice.extend_from_slice(&123u64.to_le_bytes()); // steamid
+        voice.extend_from_slice(&0u16.to_le_bytes());   // channel
         voice.extend_from_slice(b"audio_data_here");
 
         // Relay from gs1 — gs2 should receive it

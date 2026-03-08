@@ -13,7 +13,7 @@ metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18.1", default-features = false, features = ["http-listener"] }
 
 # Shared library
-multi-server-shared = { path = "../../shared" }
+multi-server-common = { path = "../../common" }
 
 [profile.release]
 lto = true
