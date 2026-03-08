@@ -41,6 +41,10 @@ jobs:
 
       - name: Test protocol
         run: cargo test --manifest-path protocol/Cargo.toml
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: true
 
       - name: Test daemon
         run: cargo test --manifest-path daemon/Cargo.toml
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: true

@@ -66,9 +66,13 @@ jobs:
 
       - name: Build 32-bit
         run: cd module && cargo build --release --target i686-unknown-linux-gnu
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: true
 
       - name: Build 64-bit
         run: cd module && cargo build --release --target x86_64-unknown-linux-gnu
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: true
 
       - name: Strip debug symbols
         run: |
@@ -99,6 +103,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Configure SSH for private repos
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H github.com >> ~/.ssh/known_hosts
+          echo "$SSH_DEPLOY_KEY" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          git config --global url."git@github.com:".insteadOf "https://github.com/"
+        env:
+          SSH_DEPLOY_KEY: ${{ secrets.MULTISERVER_COMMON_DEPLOY_KEY }}
+
       - name: Install musl tools
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
@@ -109,6 +123,8 @@ jobs:
 
       - name: Build daemon (static musl)
         run: cd daemon && cargo build --release --target x86_64-unknown-linux-musl
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -146,8 +162,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
       - name: Build Docker image
-        run: docker build -f daemon/Dockerfile -t daemon:latest .
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: daemon/Dockerfile
+          tags: daemon:latest
+          load: true
+          secrets: |
+            ssh_key=${{ secrets.MULTISERVER_COMMON_DEPLOY_KEY }}
 
       - name: Export image as tarball
         run: docker save daemon:latest | gzip > daemon-docker.tar.gz
