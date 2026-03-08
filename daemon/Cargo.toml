@@ -13,7 +13,7 @@ metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18.1", default-features = false, features = ["http-listener"] }
 
 # Shared library
-multi-server-common = { path = "../../common" }
+multi-server-common = { git = "https://github.com/SEBRP/multi-server-common.git", branch = "main" }
 
 [profile.release]
 lto = true
