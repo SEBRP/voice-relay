@@ -678,6 +678,7 @@ unsafe fn gmod13_open(lua: LuaState) -> i32 {
     register_lua_api(lua);
 
     msg!("Module loaded");
+    println!("[voice-relay] Version {} loaded!", env!("CARGO_PKG_VERSION"));
     0
 }
 

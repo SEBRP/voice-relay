@@ -1,0 +1,16 @@
+# Voice relay daemon configuration
+
+[relay]
+# Address the UDP relay socket binds to
+bind = "0.0.0.0"
+# UDP port for voice relay traffic
+port = 4000
+
+[metrics]
+# Optional Prometheus metrics endpoint.
+# Uncomment to enable metrics scraping.
+# bind = "0.0.0.0:9100"
+
+[logging]
+# Directory for daily log files (YYYY/MM/DD.log)
+log_dir = "/var/log/voice-daemon"

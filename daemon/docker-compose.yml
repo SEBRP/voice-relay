@@ -7,6 +7,7 @@ services:
     ports:
       - "4000:4000/udp"
     volumes:
+      - ./config.toml:/app/config.toml:ro
       - ./logs:/var/log/voice-daemon
     tty: true
     stdin_open: true

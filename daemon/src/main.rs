@@ -1,67 +1,29 @@
+mod config;
 mod server;
 mod tui;
 
-use std::env;
-use std::net::IpAddr;
 use std::path::PathBuf;
 
 use tokio::sync::{mpsc, watch};
 
 use multi_server_common::file_logger;
+use config::Config;
 use server::RelayServer;
 use tui::Tui;
 
-fn parse_args() -> (IpAddr, u16, Option<String>) {
-    let mut bind: IpAddr = [0, 0, 0, 0].into();
-    let mut port: u16 = 4000;
-    let mut metrics_bind: Option<String> = None;
-
-    let args: Vec<String> = env::args().collect();
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--bind" => {
-                i += 1;
-                if let Some(val) = args.get(i) {
-                    bind = val.parse().unwrap_or_else(|_| {
-                        eprintln!("Invalid bind address: {val}");
-                        std::process::exit(1);
-                    });
-                } else {
-                    eprintln!("--bind requires an address");
-                    std::process::exit(1);
-                }
-            }
-            "--metrics" => {
-                i += 1;
-                if let Some(val) = args.get(i) {
-                    metrics_bind = Some(val.clone());
-                } else {
-                    eprintln!("--metrics requires an address (e.g. 0.0.0.0:9100)");
-                    std::process::exit(1);
-                }
-            }
-            other => {
-                port = other.parse().unwrap_or_else(|_| {
-                    eprintln!("Invalid port: {other}");
-                    std::process::exit(1);
-                });
-            }
-        }
-        i += 1;
-    }
-
-    (bind, port, metrics_bind)
-}
-
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
-    let (bind, port, metrics_bind) = parse_args();
+    let config_path = multi_server_common::config::resolve_config_path("config.toml");
+    let config: Config = multi_server_common::config::load_config(&config_path)
+        .unwrap_or_else(|e| {
+            eprintln!("Failed to load config: {e}");
+            std::process::exit(1);
+        });
 
     let (tx, rx) = mpsc::unbounded_channel();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    if let Some(ref addr_str) = metrics_bind {
+    if let Some(ref addr_str) = config.metrics.bind {
         let addr: std::net::SocketAddr = addr_str.parse().unwrap_or_else(|_| {
             eprintln!("Invalid metrics bind address: {addr_str}");
             std::process::exit(1);
@@ -78,6 +40,8 @@ async fn main() -> std::io::Result<()> {
     )))
     .ok();
 
+    let bind = config.relay.bind;
+    let port = config.relay.port;
     let server_tx = tx.clone();
     let server_handle = tokio::spawn(async move {
         let server = RelayServer::new(bind, port, server_tx)
@@ -98,7 +62,7 @@ async fn main() -> std::io::Result<()> {
         }
     });
 
-    let log_dir = PathBuf::from(env::var("VOICE_RELAY_LOG_DIR").unwrap_or_else(|_| "/var/log/voice-daemon".to_string()));
+    let log_dir = PathBuf::from(&config.logging.log_dir);
     let file_logger = file_logger::spawn_file_logger(log_dir);
 
     let tui_result = tokio::task::spawn_blocking(move || {

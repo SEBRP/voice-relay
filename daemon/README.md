@@ -5,8 +5,8 @@ Async UDP relay daemon for voice rekay. Receives voice packets from any number o
 ## Usage
 
 ```bash
-./daemon          # default port 4000
-./daemon 5000     # custom port
+./daemon                         # uses config.toml in current directory
+./daemon --config /path/to.toml  # custom config path
 ```
 
 ## Docker
@@ -18,7 +18,10 @@ docker attach voice-daemon     # view TUI
 
 # Or manually:
 docker build -f Dockerfile -t daemon ..
-docker run -d -p 4000:4000/udp -v ./logs:/var/log/voice-relay daemon
+docker run -d -p 4000:4000/udp \
+  -v ./config.toml:/app/config.toml:ro \
+  -v ./logs:/var/log/voice-daemon \
+  daemon
 ```
 
 Pre-built image tarballs are attached to GitHub releases:
@@ -38,9 +41,8 @@ docker load < daemon-docker.tar.gz
 
 All events written to `YYYY/MM/DD.log` with `[HH:MM:SS] [LEVEL]` timestamps.
 
-- Default directory: `/var/log/voice-relay`
-- Override via `VOICE_RELAY_LOG_DIR` environment variable
-- Mounted as `./logs` in docker-compose
+- Default directory: `/var/log/voice-daemon`
+- Configure via `logging.log_dir` in `config.toml`
 
 ## How it works
 
