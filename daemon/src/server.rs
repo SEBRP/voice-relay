@@ -99,11 +99,12 @@ impl RelayServer {
                 ));
                 return;
             }
-            Err(_) => {
+            Err(e) => {
                 self.log(LogLevel::Info, format!(
-                    "Invalid packet from {} ({} bytes) — bad header",
+                    "Invalid packet from {} ({} bytes) — {:?}",
                     src,
                     data.len(),
+                    e,
                 ));
                 return;
             }
