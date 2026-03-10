@@ -39,6 +39,11 @@ jobs:
         with:
           targets: i686-unknown-linux-gnu,x86_64-unknown-linux-gnu
 
+      - name: Update multi-server-common
+        run: cargo update -p multi-server-common --manifest-path module/Cargo.toml
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: true
+
       - name: Patch retour ABI guards
         run: |
           cd module && cargo fetch --target x86_64-unknown-linux-gnu
@@ -107,6 +112,11 @@ jobs:
         uses: dtolnay/rust-toolchain@nightly
         with:
           targets: x86_64-unknown-linux-musl
+
+      - name: Update multi-server-common
+        run: cargo update -p multi-server-common --manifest-path daemon/Cargo.toml
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: true
 
       - name: Build daemon (static musl)
         run: cd daemon && cargo build --release --target x86_64-unknown-linux-musl
