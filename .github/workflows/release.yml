@@ -170,6 +170,10 @@ jobs:
           context: .
           file: daemon/Dockerfile
           push: true
+          platforms: linux/amd64
+          provenance: false
+          # optionally (if you see sbom artifacts show up)
+          sbom: false
           tags: |
             ghcr.io/sebrp/voice-relay:latest
             ghcr.io/sebrp/voice-relay:${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
