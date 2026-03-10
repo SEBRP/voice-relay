@@ -14,8 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.PRIVATE_TOKEN }}
+
+      - name: Configure git credentials
+        run: git config --global url."https://x-access-token:${{ secrets.PRIVATE_TOKEN }}@github.com/".insteadOf "https://github.com/"
 
       - name: Install nightly toolchain
         uses: dtolnay/rust-toolchain@nightly

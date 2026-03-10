@@ -26,8 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.PRIVATE_TOKEN }}
+
+      - name: Configure git credentials
+        run: git config --global url."https://x-access-token:${{ secrets.PRIVATE_TOKEN }}@github.com/".insteadOf "https://github.com/"
 
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib
@@ -94,8 +95,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.PRIVATE_TOKEN }}
+
+      - name: Configure git credentials
+        run: git config --global url."https://x-access-token:${{ secrets.PRIVATE_TOKEN }}@github.com/".insteadOf "https://github.com/"
 
       - name: Install musl tools
         run: sudo apt-get update && sudo apt-get install -y musl-tools

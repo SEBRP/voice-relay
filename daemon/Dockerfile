@@ -8,11 +8,11 @@ COPY daemon/ daemon/
 
 # Set up git credentials and compile a release binary
 RUN --mount=type=secret,id=git_token \
-    git config --global credential.helper store && \
-    echo "https://x-access-token:$(cat /run/secrets/git_token)@github.com" > ~/.git-credentials && \
+    echo "machine github.com login x-access-token password $(cat /run/secrets/git_token)" > ~/.netrc && \
+    chmod 600 ~/.netrc && \
     cd daemon && \
     CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build --release && \
-    rm ~/.git-credentials
+    rm ~/.netrc
 
 FROM alpine:3.21
 
