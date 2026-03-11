@@ -46,6 +46,7 @@ hook.Add("PlayerDisconnected", "__voice-relay_cross_cleanup", function(ply)
 end)
 
 hook.Add("PlayerCanHearPlayersVoice", "__voice-relay_voice_routing", function(listener, talker)
+    -- talker.voice_relay_channel
     if talker.voice_relay_speaker then
         return true, false
     end
