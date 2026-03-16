@@ -132,8 +132,13 @@ jobs:
     needs: [build_module_linux, build_daemon_linux]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
+
+      - name: Package GMod addon
+        run: cd gmod-addon && zip -r ../voice-relay-addon.zip lua/
 
       - name: Upload to release
         uses: softprops/action-gh-release@v2
@@ -143,9 +148,11 @@ jobs:
             module-linux/gmsv_voice-relay_linux.dll
             module-linux/gmsv_voice-relay_linux64.dll
             daemon-linux/daemon
+            daemon/config.toml
+            voice-relay-addon.zip
 
   # ---------------------------------------------------------------------------
-  #  Docker Image (attached to release as tarball)
+  #  Docker Image (pushed to GHCR)
   # ---------------------------------------------------------------------------
   docker:
     name: Docker Image
@@ -172,21 +179,9 @@ jobs:
           push: true
           platforms: linux/amd64
           provenance: false
-          # optionally (if you see sbom artifacts show up)
           sbom: false
           tags: |
             ghcr.io/sebrp/voice-relay:latest
             ghcr.io/sebrp/voice-relay:${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           secrets: |
             git_token=${{ secrets.PRIVATE_TOKEN }}
-
-      - name: Save Docker image as tarball
-        run: |
-          docker pull ghcr.io/sebrp/voice-relay:latest
-          docker save ghcr.io/sebrp/voice-relay:latest | gzip > daemon-docker.tar.gz
-
-      - name: Upload to release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          files: daemon-docker.tar.gz

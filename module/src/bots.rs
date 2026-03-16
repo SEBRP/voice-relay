@@ -7,7 +7,7 @@ use gmod::lua::State as LuaState;
 
 use crate::receiver::VoicePacket;
 use crate::voice_hook;
-use crate::{DETOUR, GET_CLIENT, SERVER_PTR, VOICE_QUEUE};
+use crate::{DETOUR, GET_CLIENT, PLAYER_COUNT, SERVER_PTR, VOICE_QUEUE};
 
 // -- Diagnostic counters (queryable via voice_relay.GetStats()) ----------------
 pub(crate) static STAT_PACKETS_RECEIVED: AtomicU64 = AtomicU64::new(0);
@@ -40,16 +40,20 @@ static LAST_BOT_CLEANUP: LazyLock<Mutex<Instant>> = LazyLock::new(|| Mutex::new(
 
 // -- Bot lifecycle ----------------------------------------------------------
 
-unsafe fn has_real_players(lua: LuaState) -> bool {
+unsafe fn get_human_count(lua: LuaState) -> i32 {
     lua.get_global(lua_string!("player"));
     lua.get_field(-1, lua_string!("GetHumans"));
     if !lua.pcall_ignore(0, 1) {
         lua.pop();
-        return false;
+        return 0;
     }
     let count = lua.len(-1);
     lua.pop_n(2);
-    count > 0
+    count
+}
+
+unsafe fn has_real_players(lua: LuaState) -> bool {
+    get_human_count(lua) > 0
 }
 
 pub(crate) unsafe fn spawn_voice_bot(lua: LuaState, remote_steamid: u64, channel: u16, retries: u32) {
@@ -302,6 +306,9 @@ pub(crate) unsafe fn remove_bot_hooks(lua: LuaState) {
 
 #[lua_function]
 pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
+    // Update player count for heartbeat suppression (read by heartbeat thread)
+    PLAYER_COUNT.store(get_human_count(lua) as u32, Ordering::Relaxed);
+
     let packets: Vec<VoicePacket> = {
         match VOICE_QUEUE.lock() {
             Ok(mut q) => q.drain(..).collect(),

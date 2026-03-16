@@ -27,7 +27,7 @@ mod elf_util;
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -62,6 +62,11 @@ static INITIALIZED: AtomicBool = AtomicBool::new(false);
 
 /// Epoch seconds of the last DaemonHeartbeat we received (0 = never).
 pub(crate) static LAST_DAEMON_HEARTBEAT: AtomicI64 = AtomicI64::new(0);
+
+/// Current human player count — updated from the Think hook, read by the
+/// heartbeat thread.  When zero the module suppresses outgoing heartbeats
+/// so the daemon doesn't waste traffic relaying to an empty server.
+pub(crate) static PLAYER_COUNT: AtomicU32 = AtomicU32::new(0);
 
 /// If no daemon heartbeat arrives within this window we consider it offline.
 const DAEMON_HEARTBEAT_TIMEOUT_SECS: i64 = 90;
@@ -309,10 +314,14 @@ fn start_heartbeat() {
         let mut state = DaemonState::Connected;
 
         while running_clone.load(Ordering::Relaxed) {
-            // Send heartbeat regardless of state
-            if let Some(ref net) = *NET.lock().unwrap() {
-                if let Err(e) = net.send(&header) {
-                    warn!("Heartbeat: send error: {e}");
+            // Suppress heartbeat when no human players are connected —
+            // the daemon will time us out and stop relaying voice to us.
+            let has_players = PLAYER_COUNT.load(Ordering::Relaxed) > 0;
+            if has_players {
+                if let Some(ref net) = *NET.lock().unwrap() {
+                    if let Err(e) = net.send(&header) {
+                        warn!("Heartbeat: send error: {e}");
+                    }
                 }
             }
 
