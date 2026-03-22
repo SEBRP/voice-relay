@@ -5,7 +5,7 @@ use std::thread;
 
 use protocol::{self as protocol, HeaderError, PacketType, HEADER_SIZE, MAX_PACKET_SIZE, STEAMID_SIZE, CHANNEL_SIZE};
 
-use crate::{msg, warn, CONNECTED, LAST_DAEMON_HEARTBEAT};
+use crate::{CONNECTED, LAST_DAEMON_HEARTBEAT};
 const MAX_QUEUE_SIZE: usize = 2000;
 
 pub struct VoicePacket {

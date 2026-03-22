@@ -1,0 +1,89 @@
+# Funk System
+
+- Aufgeteilt in mehrere Kanäle
+- Mit einem Funkrucksack oder einem Speziellen Comlink kann man den Langstrecken Funk aktivieren
+- lokal hören (wenn man vor dem Spieler steht) togglebar mit Knopfdruck
+- Langstreckenfunk Cross Server Voice
+- Kurzstreckenfunk Kein Cross Server Voice
+- Funktionalität für Eventteam:
+  - Funk mit EMP oder Störsender für eine ganze Map Stören oder Funk Frequenzbereiche Stören
+    - Funkfrequenzen 100 - 65535 sind störbar (Alle anderen nicht)
+- Funk Keybinds (USER kann sie frei einstellen):
+  - KEY_M Langstreckenfunk
+  - KEY_X Kurzstreckenfunk
+  - Taste(n) zum Kurzstreckenfunkkanal Wechseln
+  - Taste(n) zum KurzstreckenfunkUI Öffnen
+  - Taste(n) zum Kurzstreckenfunkkanal Stumm Schalten
+  - Taste(n) zum Langstreckenfunkkanal Wechseln
+  - Taste(n) zum LangstreckenfunkUI Öffnen
+  - Taste(n) zum Langstreckenfunkkanal Stumm Schalten
+- Kurzstreckenfunk:
+  - 1 Funkkanal Aktiv, 5 Kanäle passiv (Davon ist 1 Kanal der Squadfunk)
+- Langstreckenfunk:
+  - 1 Funkkanal Aktiv andere sind in der UI daraufhin wählbar
+- Wenn man Temporär in ein Squad zugeteilt wird joined man direkt in den Squadfunk und verlässt den alten
+- Wenn man in keinem Squad ist / neu auf dem Server ist hat man keinen Squadfunk
+- Teammitglieder Channels:
+  - Cross Server Voice
+  - Teammitglieder oberfläche in GAS oder SAM um anderen Teammitgliedern auf deren Servern beizutreten
+  - Teammitglieder werden nicht gehört von Usern
+
+## Kanal Aufteilung
+
+- Kanal 0
+  - Broadcast Kanal, wird von jedem gehört
+  - OOC & IC
+- Kanal 1 - 30
+  - Reservierte Kanäle für Team mitglieder & Administrativen Sachen
+  - OOC
+  - Aufteilung
+    - Kanal 1: Alle TMS
+    - Kanal 2: Alle Admins
+    - Kanal 3: Alle Moderatoren
+    - Kanal 4: Alle Supporter
+    - Kanal 5: Alle Entwickler
+    - Rest frei nutzbar
+- Kanal 30 - 300
+  - Ticket System?
+- Kanal 301 - 500
+  - Basis Kanäle für die aktuelle Map
+  - Synchronisiert um Maps von der Navy Verwaltung zu verbinden?
+- Kanal 501 - 600
+  - Kanal 501 = SOS / ROT-NULL
+  - Medizinische Nothilfe
+  - Definiert und Synchronisiert
+  - sind nur Global wenn man mit einem Funkrucksack funkt
+- Kanal 601 - 700
+  - Technische Nothilfe
+  - Definiert und Synchronisiert
+  - sind nur Global wenn man mit einem Funkrucksack funkt
+- Kanal 700 - 999
+  - Fahrzeug Kanäle
+  - Raumschiff / Panzer Kanäle
+- Kanal 1000 - 10000
+  - Squad Kanäle, pro Squad wird einer zugewiesen
+  - Werden nicht Synchronisiert
+  - Müssen definiert werden beim Squadbeitritt auf den Server
+- Kanal 10000 - 20000
+  - Langstrecken Funkkanäle
+  - Sind Global und müssen über die Server Synchronisiert werden
+- Kanal 20000 - 65535
+  - öffentliche Frequenzen?
+  - werden nicht Synchronisiert
+  - sind nur Global wenn man mit einem Funkrucksack funkt
+
+## Später
+
+- Spieler können mit dem Funkrucksack:
+  - Funk Frequenzbereiche auf einer Map stören (Nicht Cross Server)
+    - Funkfrequenzen 100 - 65535 sind störbar (Alle anderen nicht)
+- Kommandierende Offiziere und Teammitglieder:
+  - können in alle Squadfunks
+  - können Spieler in Langstreckenfunks zuteilen
+- Vielleicht ist die FunkUI später über ein InteraktionsRad (Arma 3 ace Selbstinteraktion) Aufmachbar um Keybinds zu sparen
+- Mögliche Funkrelais Entitys?
+- Funklautstärke für Langstrecke und Kurzstrecke seperat einstellbar?
+- Ticket Channels:
+  - Cross Server Voice
+  - Teammitglieder oberfläche in GAS oder SAM um anderen Teammitgliedern auf deren Servern beizutreten
+  - Teammitglieder und leute im Ticket werden nicht von anderen Usern gehört

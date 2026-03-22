@@ -15,7 +15,7 @@ pub(crate) static STAT_PACKETS_INJECTED: AtomicU64 = AtomicU64::new(0);
 pub(crate) static STAT_PACKETS_DROPPED: AtomicU64 = AtomicU64::new(0);
 pub(crate) static STAT_INJECT_CALLS: AtomicU64 = AtomicU64::new(0);
 
-const MAX_VOICE_BOTS: usize = 20;
+const MAX_VOICE_BOTS: usize = 30;
 const BOT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const BOT_CLEANUP_INTERVAL: Duration = Duration::from_secs(30);
 const BOT_PENDING_TIMEOUT: Duration = Duration::from_secs(5);
@@ -149,10 +149,10 @@ pub(crate) unsafe fn spawn_voice_bot(lua: LuaState, remote_steamid: u64, channel
     }
 
     lua.push_string(&remote_steamid.to_string());
-    lua.set_field(-2, lua_string!("voice_relay_speaker"));
+    lua.set_field(-2, lua_string!("cross_server_speaker"));
 
     lua.push_number(channel as f64);
-    lua.set_field(-2, lua_string!("voice_relay_channel"));
+    lua.set_field(-2, lua_string!("cross_server_channel"));
 
     lua.pop();
 

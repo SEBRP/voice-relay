@@ -6,11 +6,11 @@ Built in Rust. ~2,400 lines across 3 crates + 84 lines of Lua. Production-ready 
 
 ## Architecture
 
-```
+```log
 ┌──────────────────┐         ┌────────────────────┐         ┌──────────────────┐
 │   Gmod Server A  │  UDP    │                    │  UDP    │   Gmod Server B  │
-│   (voice-relay)    │ ──────▶ │   daemon    │ ──────▶ │   (voice-relay)    │
-│                  │ ◀────── │   (Docker / TUI)   │ ◀────── │                  │
+│   (voice-relay)  │ ──────▶ │   daemon          │ ──────▶ │   (voice-relay)  │
+│                  │ ◀────── │   (Docker / TUI)   │ ◀────── │                 │
 └──────────────────┘         └────────────────────┘         └──────────────────┘
          │                          │                              │
          └──────────────────────────┴──────────────────────────────┘
@@ -36,23 +36,27 @@ Shared library crate — single source of truth for the wire format. Zero runtim
 Garry's Mod binary module (`cdylib`) loaded via `require("voice_relay")`.
 
 **Voice sending:**
+
 1. Opens the `engine` shared library and locates `SV_BroadcastVoiceData` (symbol lookup on Linux, sig scan on Windows)
 2. Installs a detour — the hook reads the speaker's SteamID64 directly from the engine's `IClient` object (anti-spoof), wraps it with the voice data in a protocol frame, and sends it to the daemon
 3. Calls the original function so local voice still works
 
 **Voice receiving:**
+
 1. UDP receiver thread validates incoming packets and enqueues voice data
 2. Per-speaker NextBots are spawned automatically (up to 20) — each remote speaker gets their own bot
 3. A `PlayerCanHearPlayersVoice` Lua hook routes remote audio to all connected players
 4. Voice is injected through the engine's original `SV_BroadcastVoiceData` via the stored detour
 
 **Reliability:**
+
 - 60-second heartbeats to the daemon, 90-second liveness check on `DaemonHeartbeat` responses
 - Immediate disconnect detection when daemon sends a `Disconnect` packet (graceful shutdown)
 - Auto-reconnect: after 120 seconds of lost contact, switches to 30-second reconnect cadence
 - `IsConnected()` reflects actual daemon reachability at all times
 
 **Bot management:**
+
 - Spawned on first voice from a remote speaker, removed after 5 minutes idle
 - Pending bots validated against the engine's `IClient` — retried up to 3 times
 - Slot-stolen detection: if a bot's engine SteamID changes, it's removed and respawned
@@ -61,7 +65,7 @@ Garry's Mod binary module (`cdylib`) loaded via `require("voice_relay")`.
 **Lua API** (global `voice_relay` table):
 
 | Function | Description |
-|---|---|
+|-- -|---|
 | `voice_relay.Connect(ip, port)` | Connect to daemon — opens socket, starts receiver, heartbeat, bot management |
 | `voice_relay.IsConnected()` | Whether the daemon is currently reachable |
 | `voice_relay.CrossServerVoice(steamid64, enabled)` | Enable/disable cross-server voice relay for a player |
@@ -73,7 +77,7 @@ Garry's Mod binary module (`cdylib`) loaded via `require("voice_relay")`.
 **Platform support:**
 
 | Platform | Engine discovery | Notes |
-|---|---|---|
+|-- -|--- |--- |
 | Linux x86 | `dlsym` + ELF32 `.symtab` fallback | Production-ready |
 | Linux x64 | `dlsym` + ELF64 `.symtab` fallback | Production-ready |
 | Windows x86 | Sig scan (3 patterns) + `thiscall` | Experimental — sigs unverified |
@@ -84,6 +88,7 @@ Garry's Mod binary module (`cdylib`) loaded via `require("voice_relay")`.
 Standalone async relay daemon (tokio). Receives voice packets from any number of Gmod servers and redistributes them to all others.
 
 **How it works:**
+
 1. Binds UDP on a configurable port (default `4000`)
 2. Auto-registers servers on first valid packet — zero configuration
 3. Voice packets from server A are forwarded verbatim to B, C, D, …
@@ -93,6 +98,7 @@ Standalone async relay daemon (tokio). Receives voice packets from any number of
 7. `Ctrl+C` sends `Disconnect` to all peers, then exits cleanly
 
 **Terminal UI** (ratatui):
+
 - **Connections table** — address, time since last packet (color-coded), packets relayed
 - **Log panel** — timestamped, color-coded scrolling log
 - **Status bar** — log level buttons, keybind hints, Docker detach instructions
@@ -108,12 +114,14 @@ Standalone async relay daemon (tokio). Receives voice packets from any number of
 ## Building
 
 **Daemon** (any platform):
+
 ```bash
 cd daemon
 cargo build --release
 ```
 
 **Gmod module** (must target the server's OS — requires Rust nightly):
+
 ```bash
 cd voice_relay
 cargo build --release --target i686-unknown-linux-gnu         # Linux 32-bit
@@ -139,11 +147,8 @@ docker run -d -p 4000:4000/udp -v ./logs:/var/log/voice_relay daemon
 ```
 
 Pre-built image tarballs (`daemon-docker.tar.gz`) are attached to GitHub releases:
+
 ```bash
 docker load < daemon-docker.tar.gz
 docker run -d -p 4000:4000/udp -v ./logs:/var/log/voice_relay daemon
 ```
-
-## License
-
-See individual crate directories.

@@ -1,5 +1,3 @@
-use crate::msg;
-use crate::warn;
 use crate::CONNECTED;
 use std::sync::atomic::Ordering;
 
@@ -9,19 +7,6 @@ use crate::{DETOUR, NET};
 
 // -- SV_BroadcastVoiceData --------------------------------------------------
 
-#[cfg(all(target_os = "windows", target_arch = "x86"))]
-pub const BROADCAST_VOICE_SIGS: &[&str] = &[
-    "55 8B EC A1 ?? ?? ?? ?? 83 EC 50 83 78 30 00 0F 84 ?? ?? ?? ?? 53 8D 4D D8 C6 45 B4 01 C7 45 ?? ?? ?? ?? ??",
-    "55 8B EC 8B 0D ?? ?? ?? ?? 83 EC 58 81 F9 ?? ?? ?? ??",
-    "55 8B EC A1 ?? ?? ?? ?? 83 EC 50",
-];
-
-#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-pub const BROADCAST_VOICE_SIGS: &[&str] = &[
-    "48 89 5C 24 ?? 56 57 41 56 48 81 EC ?? ?? ?? ?? 8B F2 4C 8B F1",
-];
-
-#[cfg(target_os = "linux")]
 pub const BROADCAST_VOICE_SYMBOL: &[u8] = b"_Z21SV_BroadcastVoiceDataP7IClientiPcx\0";
 
 pub type SvBroadcastVoiceDataFn = unsafe extern "C" fn(
@@ -33,53 +18,18 @@ pub type SvBroadcastVoiceDataFn = unsafe extern "C" fn(
 
 // -- CBaseServer::GetClient -------------------------------------------------
 
-// On Linux and Windows x86_64: "C" ABI (this as first parameter).
-// On Windows x86: __thiscall (this in ECX register).
-#[cfg(not(all(target_os = "windows", target_arch = "x86")))]
 pub type GetClientFn = unsafe extern "C" fn(
     this: *mut std::ffi::c_void,
     index: i32,
 ) -> *mut std::ffi::c_void;
 
-#[cfg(all(target_os = "windows", target_arch = "x86"))]
-pub type GetClientFn = unsafe extern "thiscall" fn(
-    this: *mut std::ffi::c_void,
-    index: i32,
-) -> *mut std::ffi::c_void;
-
-#[cfg(target_os = "linux")]
 pub const GET_CLIENT_SYMBOL: &[u8] = b"_ZN11CBaseServer9GetClientEi\0";
 
-// Signature patterns for CBaseServer::GetClient on Windows.
-// These may need updating when GMod updates the engine.
-#[cfg(all(target_os = "windows", target_arch = "x86"))]
-pub const GET_CLIENT_SIGS: &[&str] = &[
-    // CBaseServer::GetClient(int) — x86, accesses m_Clients vector
-    "55 8B EC 8B 45 ?? 3B 81 ?? ?? ?? ?? 7D ?? 8B 89 ?? ?? ?? ?? 8D 04 ??",
-    "56 8B F1 8B 46 ?? 8B 56 ?? 2B D0 C1 FA ?? 3B 55 ?? 7E ?? 33 C0",
-];
-
-#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-pub const GET_CLIENT_SIGS: &[&str] = &[
-    // CBaseServer::GetClient(int) — x64
-    "48 63 C2 48 8B 89 ?? ?? ?? ?? 48 8D 04 C1",
-    "44 8B CA 48 63 C2 48 39 81 ?? ?? ?? ??",
-];
-
-// IClient struct offsets — may differ between GCC and MSVC builds.
-// These are the offsets to the SteamID field within the IClient object.
-#[cfg(all(target_os = "linux", target_arch = "x86"))]
+// IClient struct offsets — the offset to the SteamID field within the IClient object.
+#[cfg(target_arch = "x86")]
 pub const ICLIENT_STEAMID_OFFSET: usize = 181;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub const ICLIENT_STEAMID_OFFSET: usize = 189;
-
-// MSVC struct layout may differ from GCC — these need verification
-// on a running Windows SRCDS. Start with the same values.
-#[cfg(all(target_os = "windows", target_arch = "x86"))]
-pub const ICLIENT_STEAMID_OFFSET: usize = 181;
-
-#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+#[cfg(target_arch = "x86_64")]
 pub const ICLIENT_STEAMID_OFFSET: usize = 189;
 
 // -- Hook + relay -----------------------------------------------------------

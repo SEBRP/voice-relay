@@ -21,6 +21,7 @@ mod net;
 mod receiver;
 mod voice_hook;
 mod bots;
+mod heartbeat;
 
 #[cfg(target_os = "linux")]
 mod elf_util;
@@ -29,7 +30,6 @@ use std::collections::{HashMap, VecDeque};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicPtr, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::thread;
 use std::time::Duration;
 
 use gmod::lua::State as LuaState;
@@ -45,15 +45,9 @@ pub(crate) static VOICE_QUEUE: LazyLock<Arc<Mutex<VecDeque<VoicePacket>>>> =
 static RECEIVER: LazyLock<Mutex<Option<Receiver>>> = LazyLock::new(|| Mutex::new(None));
 pub(crate) static GET_CLIENT: LazyLock<Mutex<Option<voice_hook::GetClientFn>>> = LazyLock::new(|| Mutex::new(None));
 pub(crate) static CROSS_SERVER_SPEAKERS: LazyLock<Mutex<HashMap<u64, u16>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static HEARTBEAT_HANDLE: LazyLock<Mutex<Option<HeartbeatHandle>>> = LazyLock::new(|| Mutex::new(None));
 
 pub(crate) static SERVER_PTR: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
-#[cfg(not(target_os = "windows"))]
 pub static DEBUG: AtomicBool = AtomicBool::new(false);
-
-// Default to enabled on Windows for easier first-time diagnostics.
-#[cfg(target_os = "windows")]
-pub static DEBUG: AtomicBool = AtomicBool::new(true);
 static CONNECTED: AtomicBool = AtomicBool::new(false);
 
 /// Tracks whether Connect() has been called and resources are allocated.
@@ -64,21 +58,9 @@ static INITIALIZED: AtomicBool = AtomicBool::new(false);
 pub(crate) static LAST_DAEMON_HEARTBEAT: AtomicI64 = AtomicI64::new(0);
 
 /// Current human player count — updated from the Think hook, read by the
-/// heartbeat thread.  When zero the module suppresses outgoing heartbeats
-/// so the daemon doesn't waste traffic relaying to an empty server.
+/// heartbeat thread.  When zero the module disconnects from the daemon
+/// and stays idle until players join again.
 pub(crate) static PLAYER_COUNT: AtomicU32 = AtomicU32::new(0);
-
-/// If no daemon heartbeat arrives within this window we consider it offline.
-const DAEMON_HEARTBEAT_TIMEOUT_SECS: i64 = 90;
-
-/// After being disconnected this long, switch to aggressive reconnect cadence.
-const RECONNECT_GRACE_SECS: i64 = 120;
-
-/// Heartbeat send interval during normal operation (seconds).
-const HEARTBEAT_INTERVAL_SECS: u64 = 60;
-
-/// Heartbeat send interval during reconnect mode (seconds).
-const RECONNECT_INTERVAL_SECS: u64 = 30;
 
 // -- Lua API ----------------------------------------------------------------
 
@@ -105,7 +87,6 @@ unsafe fn connect(lua: LuaState) -> i32 {
         return 0;
     }
     INITIALIZED.store(true, Ordering::Relaxed);
-    CONNECTED.store(true, Ordering::Relaxed);
 
     let socket = match UdpSocket::bind("0.0.0.0:0") {
         Ok(s) => s,
@@ -140,14 +121,10 @@ unsafe fn connect(lua: LuaState) -> i32 {
         msg!("Receiver started");
     }
 
-    start_heartbeat();
+    heartbeat::start();
     bots::install_bot_hooks(lua);
 
-    // Optimistic: set the daemon heartbeat timestamp to now so the first
-    // 90 s window doesn't immediately mark us as disconnected.
-    LAST_DAEMON_HEARTBEAT.store(epoch_secs(), Ordering::Relaxed);
-
-    msg!("Connected to daemon {daemon_addr}");
+    msg!("Initialized for daemon {daemon_addr} — will connect when players join");
     0
 }
 
@@ -285,103 +262,6 @@ unsafe fn dump_iclient(lua: LuaState) -> i32 {
     0
 }
 
-// -- Heartbeat --------------------------------------------------------------
-
-use protocol::epoch_secs;
-
-#[derive(Clone, Copy, PartialEq)]
-enum DaemonState {
-    Connected,
-    /// Lost heartbeat, still within grace period before aggressive reconnect.
-    Grace,
-    /// Disconnected longer than RECONNECT_GRACE_SECS — aggressive cadence.
-    Reconnecting,
-}
-
-struct HeartbeatHandle {
-    running: Arc<std::sync::atomic::AtomicBool>,
-    thread: thread::JoinHandle<()>,
-}
-
-fn start_heartbeat() {
-    stop_heartbeat();
-
-    let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let running_clone = running.clone();
-
-    let thread = thread::spawn(move || {
-        let header = protocol::build_header(protocol::PacketType::Heartbeat);
-        let mut state = DaemonState::Connected;
-
-        while running_clone.load(Ordering::Relaxed) {
-            // Suppress heartbeat when no human players are connected —
-            // the daemon will time us out and stop relaying voice to us.
-            let has_players = PLAYER_COUNT.load(Ordering::Relaxed) > 0;
-            if has_players {
-                if let Some(ref net) = *NET.lock().unwrap() {
-                    if let Err(e) = net.send(&header) {
-                        warn!("Heartbeat: send error: {e}");
-                    }
-                }
-            }
-
-            // Determine current liveness
-            let last = LAST_DAEMON_HEARTBEAT.load(Ordering::Relaxed);
-            let now = epoch_secs();
-            let since_last = if last > 0 { now - last } else { i64::MAX };
-            let alive = since_last < DAEMON_HEARTBEAT_TIMEOUT_SECS;
-            CONNECTED.store(alive, Ordering::Relaxed);
-
-            // Derive the new state and log transitions
-            let new_state = match (alive, since_last >= RECONNECT_GRACE_SECS) {
-                (true, _) => DaemonState::Connected,
-                (false, false) => DaemonState::Grace,
-                (false, true) => DaemonState::Reconnecting,
-            };
-
-            if new_state != state {
-                match new_state {
-                    DaemonState::Connected if state == DaemonState::Reconnecting => {
-                        warn!("Reconnected to daemon");
-                    }
-                    DaemonState::Connected => {
-                        msg!("Daemon heartbeat restored");
-                    }
-                    DaemonState::Grace => {
-                        warn!("Daemon heartbeat lost — marking as disconnected");
-                    }
-                    DaemonState::Reconnecting => {
-                        warn!("Disconnected for {since_last}s — reconnect mode (every {RECONNECT_INTERVAL_SECS}s)");
-                    }
-                }
-                state = new_state;
-            }
-
-            let sleep_secs = match state {
-                DaemonState::Reconnecting => RECONNECT_INTERVAL_SECS,
-                _ => HEARTBEAT_INTERVAL_SECS,
-            };
-
-            // Sleep in 1s increments so the thread exits promptly on shutdown
-            for _ in 0..sleep_secs {
-                if !running_clone.load(Ordering::Relaxed) {
-                    return;
-                }
-                thread::sleep(Duration::from_secs(1));
-            }
-        }
-    });
-
-    *HEARTBEAT_HANDLE.lock().unwrap() = Some(HeartbeatHandle { running, thread });
-}
-
-fn stop_heartbeat() {
-    if let Some(handle) = HEARTBEAT_HANDLE.lock().unwrap().take() {
-        handle.running.store(false, Ordering::Relaxed);
-        let _ = handle.thread.join();
-    }
-}
-
 // -- Engine internals -------------------------------------------------------
 
 unsafe fn install_voice_hook(lua: LuaState) {
@@ -395,13 +275,6 @@ unsafe fn install_voice_hook(lua: LuaState) {
         Some(f) => f,
         None => lua.error("Could not locate SV_BroadcastVoiceData"),
     };
-
-    // On Windows, extract sv from the function *before* the detour overwrites
-    // the first bytes with a JMP.
-    #[cfg(target_os = "windows")]
-    {
-        extract_sv_from_fn(target_fn as *const u8);
-    }
 
     match gmod::detour::GenericDetour::new(
         target_fn,
@@ -424,237 +297,64 @@ unsafe fn install_voice_hook(lua: LuaState) {
 }
 
 unsafe fn find_server_internals(engine: &gmod::libloading::Library) {
-    #[cfg(target_os = "linux")]
-    {
-        match engine.get::<u8>(b"sv\0") {
-            Ok(sym) => {
-                SERVER_PTR.store(
-                    &*sym as *const u8 as *mut std::ffi::c_void,
-                    Ordering::Relaxed,
-                );
-                msg!("Found server object (sv)");
-            }
-            Err(e) => {
-                warn!("sv dlsym lookup failed: {e}, trying ELF fallback...");
-                if let Some(addr) = elf_util::resolve_engine_symbol(b"sv\0") {
-                    SERVER_PTR.store(addr as *mut std::ffi::c_void, Ordering::Relaxed);
-                    warn!("Found server object (sv) via ELF fallback at {addr:#x}");
-                } else {
-                    warn!("Could not find sv global by any method");
-                }
-            }
-        }
-
-        match engine.get::<voice_hook::GetClientFn>(voice_hook::GET_CLIENT_SYMBOL) {
-            Ok(sym) => {
-                *GET_CLIENT.lock().unwrap() = Some(*sym);
-                msg!("Found CBaseServer::GetClient");
-            }
-            Err(e) => {
-                warn!("GetClient dlsym lookup failed: {e}, trying ELF fallback...");
-                if let Some(addr) = elf_util::resolve_engine_symbol(voice_hook::GET_CLIENT_SYMBOL) {
-                    *GET_CLIENT.lock().unwrap() =
-                        Some(std::mem::transmute::<usize, voice_hook::GetClientFn>(addr));
-                    warn!("Found CBaseServer::GetClient via ELF fallback at {addr:#x}");
-                } else {
-                    warn!("Could not find GetClient by any method");
-                }
-            }
-        }
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        // sv was already extracted in install_voice_hook before the detour was
-        // applied. Here we only need to find GetClient.
-        msg!("Windows: scanning for CBaseServer::GetClient ({} signature(s))...", voice_hook::GET_CLIENT_SIGS.len());
-
-        // Find CBaseServer::GetClient via signature scanning
-        {
-            use std::str::FromStr;
-            let mut found = false;
-            for (idx, sig_str) in voice_hook::GET_CLIENT_SIGS.iter().enumerate() {
-                msg!("  Trying GetClient sig {}/{}: {}", idx + 1, voice_hook::GET_CLIENT_SIGS.len(), sig_str);
-                let sig = match gmod::sigscan::Signature::from_str(sig_str) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        warn!("Bad GetClient signature '{sig_str}': {e:?}");
-                        continue;
-                    }
-                };
-                match sig.scan_module("engine") {
-                    Ok(addr) => {
-                        *GET_CLIENT.lock().unwrap() =
-                            Some(std::mem::transmute::<*mut (), voice_hook::GetClientFn>(addr));
-                        msg!("Found CBaseServer::GetClient at {:?} via sig #{}: {}", addr, idx + 1, sig_str);
-                        found = true;
-                        break;
-                    }
-                    Err(_) => {
-                        msg!("  Sig #{} did not match", idx + 1);
-                        continue;
-                    }
-                }
-            }
-            if !found {
-                warn!("Could not find CBaseServer::GetClient via any signature — bot voice injection will not work");
-            }
-        }
-
-        // Summary
-        let sv = SERVER_PTR.load(Ordering::Relaxed);
-        let has_get_client = GET_CLIENT.lock().unwrap().is_some();
-        if !sv.is_null() && has_get_client {
-            msg!("Windows engine internals: OK (sv={:?}, GetClient=found)", sv);
-        } else {
-            warn!(
-                "Windows engine internals: INCOMPLETE (sv={}, GetClient={}) — bot injection disabled",
-                if sv.is_null() { "MISSING" } else { "ok" },
-                if has_get_client { "ok" } else { "MISSING" },
+    match engine.get::<u8>(b"sv\0") {
+        Ok(sym) => {
+            SERVER_PTR.store(
+                &*sym as *const u8 as *mut std::ffi::c_void,
+                Ordering::Relaxed,
             );
+            msg!("Found server object (sv)");
         }
-    }
-}
-
-/// On Windows, extract the `sv` global pointer from SV_BroadcastVoiceData's
-/// instruction stream. The function accesses the `sv` CBaseServer global in
-/// its first few instructions. Must be called *before* the detour is installed,
-/// as the detour overwrites the prologue bytes.
-///
-/// On Windows, `sv` is a `CBaseServer*` (pointer variable) — the MOV instruction
-/// loads from the address of that pointer. We need to read through it to get
-/// the actual `CBaseServer*` that `GetClient` expects as `this`.
-#[cfg(target_os = "windows")]
-unsafe fn extract_sv_from_fn(fn_addr: *const u8) {
-    msg!("Extracting sv from SV_BroadcastVoiceData at {:?}", fn_addr);
-    let bytes = std::slice::from_raw_parts(fn_addr, 64);
-
-    // Dump first 16 bytes for diagnostics
-    msg!("  Prologue bytes: {:02X?}", &bytes[..16.min(bytes.len())]);
-
-    #[cfg(target_arch = "x86")]
-    {
-        for i in 0..bytes.len().saturating_sub(6) {
-            let ptr_to_sv: Option<*const *mut std::ffi::c_void> = match bytes[i] {
-                // A1 XX XX XX XX — MOV EAX, [imm32]
-                0xA1 => {
-                    let addr = u32::from_le_bytes(
-                        bytes[i + 1..i + 5].try_into().unwrap(),
-                    );
-                    msg!("Found sv pointer-variable at {addr:#010x} (MOV EAX,[imm32] at fn+{i})");
-                    Some(addr as *const *mut std::ffi::c_void)
-                }
-                // 8B XX XX XX XX XX — MOV reg, [imm32] (ModR/M disp32)
-                0x8B if i + 6 <= bytes.len()
-                    && matches!(bytes[i + 1], 0x05 | 0x0D | 0x15 | 0x1D | 0x25 | 0x2D | 0x35 | 0x3D) =>
-                {
-                    let addr = u32::from_le_bytes(
-                        bytes[i + 2..i + 6].try_into().unwrap(),
-                    );
-                    msg!("Found sv pointer-variable at {addr:#010x} (MOV reg,[imm32] at fn+{i})");
-                    Some(addr as *const *mut std::ffi::c_void)
-                }
-                _ => None,
-            };
-
-            if let Some(p) = ptr_to_sv {
-                // Dereference: read the CBaseServer* stored at that address
-                let sv = std::ptr::read_unaligned(p);
-                if sv.is_null() {
-                    warn!("sv pointer-variable found but contains null — server may not be initialized yet");
-                }
-                SERVER_PTR.store(sv, Ordering::Relaxed);
-                msg!("Dereferenced sv -> {:?}", sv);
-                return;
+        Err(e) => {
+            warn!("sv dlsym lookup failed: {e}, trying ELF fallback...");
+            #[cfg(target_os = "linux")]
+            if let Some(addr) = elf_util::resolve_engine_symbol(b"sv\0") {
+                SERVER_PTR.store(addr as *mut std::ffi::c_void, Ordering::Relaxed);
+                warn!("Found server object (sv) via ELF fallback at {addr:#x}");
+            } else {
+                warn!("Could not find sv global by any method");
             }
         }
     }
 
-    #[cfg(target_arch = "x86_64")]
-    {
-        for i in 0..bytes.len().saturating_sub(7) {
-            // REX.W MOV reg, [RIP+disp32]:
-            // 48 8B 05/0D/15/1D/25/2D/35/3D XX XX XX XX
-            if bytes[i] == 0x48
-                && bytes[i + 1] == 0x8B
-                && matches!(bytes[i + 2], 0x05 | 0x0D | 0x15 | 0x1D | 0x25 | 0x2D | 0x35 | 0x3D)
-            {
-                let disp = i32::from_le_bytes(
-                    bytes[i + 3..i + 7].try_into().unwrap(),
-                );
-                let instruction_end = fn_addr.add(i + 7);
-                let ptr_to_sv = instruction_end.offset(disp as isize) as *const *mut std::ffi::c_void;
-                msg!("Found sv pointer-variable via RIP+{disp:#x} at fn+{i} -> {:?}", ptr_to_sv);
-
-                // Dereference: read the CBaseServer* stored at that address
-                let sv = std::ptr::read_unaligned(ptr_to_sv);
-                if sv.is_null() {
-                    warn!("sv pointer-variable found but contains null — server may not be initialized yet");
-                }
-                SERVER_PTR.store(sv, Ordering::Relaxed);
-                msg!("Dereferenced sv -> {:?}", sv);
-                return;
+    match engine.get::<voice_hook::GetClientFn>(voice_hook::GET_CLIENT_SYMBOL) {
+        Ok(sym) => {
+            *GET_CLIENT.lock().unwrap() = Some(*sym);
+            msg!("Found CBaseServer::GetClient");
+        }
+        Err(e) => {
+            warn!("GetClient dlsym lookup failed: {e}, trying ELF fallback...");
+            #[cfg(target_os = "linux")]
+            if let Some(addr) = elf_util::resolve_engine_symbol(voice_hook::GET_CLIENT_SYMBOL) {
+                *GET_CLIENT.lock().unwrap() =
+                    Some(std::mem::transmute::<usize, voice_hook::GetClientFn>(addr));
+                warn!("Found CBaseServer::GetClient via ELF fallback at {addr:#x}");
+            } else {
+                warn!("Could not find GetClient by any method");
             }
         }
     }
-
-    warn!("Could not extract sv global from SV_BroadcastVoiceData prologue");
 }
 
 unsafe fn find_broadcast_voice(
     engine: &gmod::libloading::Library,
 ) -> Option<SvBroadcastVoiceDataFn> {
+    match engine.get::<SvBroadcastVoiceDataFn>(voice_hook::BROADCAST_VOICE_SYMBOL) {
+        Ok(func) => {
+            msg!("Found SV_BroadcastVoiceData via symbol");
+            return Some(*func);
+        }
+        Err(e) => warn!("SV_BroadcastVoiceData dlsym lookup failed: {e}"),
+    }
+
     #[cfg(target_os = "linux")]
-    {
-        match engine.get::<SvBroadcastVoiceDataFn>(voice_hook::BROADCAST_VOICE_SYMBOL) {
-            Ok(func) => {
-                msg!("Found SV_BroadcastVoiceData via symbol");
-                return Some(*func);
-            }
-            Err(e) => warn!("SV_BroadcastVoiceData dlsym lookup failed: {e}"),
-        }
-
-        if let Some(addr) = elf_util::resolve_engine_symbol(voice_hook::BROADCAST_VOICE_SYMBOL) {
-            warn!("Found SV_BroadcastVoiceData via ELF fallback at {addr:#x}");
-            return Some(std::mem::transmute(addr));
-        }
-
-        warn!("SV_BroadcastVoiceData not found by any method");
-        None
+    if let Some(addr) = elf_util::resolve_engine_symbol(voice_hook::BROADCAST_VOICE_SYMBOL) {
+        warn!("Found SV_BroadcastVoiceData via ELF fallback at {addr:#x}");
+        return Some(std::mem::transmute(addr));
     }
 
-    #[cfg(target_os = "windows")]
-    {
-        use std::str::FromStr;
-        msg!("Windows: scanning for SV_BroadcastVoiceData ({} signature(s))...", voice_hook::BROADCAST_VOICE_SIGS.len());
-        for (idx, sig_str) in voice_hook::BROADCAST_VOICE_SIGS.iter().enumerate() {
-            msg!("  Trying sig {}/{}: {}", idx + 1, voice_hook::BROADCAST_VOICE_SIGS.len(), sig_str);
-            let sig = match gmod::sigscan::Signature::from_str(sig_str) {
-                Ok(s) => s,
-                Err(e) => {
-                    warn!("Bad signature '{sig_str}': {e:?}");
-                    continue;
-                }
-            };
-            match sig.scan_module("engine") {
-                Ok(addr) => {
-                    msg!("Found SV_BroadcastVoiceData at {:?} via sig #{}: {}", addr, idx + 1, sig_str);
-                    return Some(std::mem::transmute(addr));
-                }
-                Err(_) => {
-                    msg!("  Sig #{} did not match", idx + 1);
-                    continue;
-                }
-            }
-        }
-        warn!("Could not find SV_BroadcastVoiceData via any signature — voice relay will not work");
-        None
-    }
-
-    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-    {
-        None
-    }
+    warn!("SV_BroadcastVoiceData not found by any method");
+    None
 }
 
 // -- Think hook registration ------------------------------------------------
@@ -696,7 +396,7 @@ unsafe fn gmod13_close(lua: LuaState) -> i32 {
     bots::remove_bot_hooks(lua);
     bots::remove_all_voice_bots(lua);
     remove_think_hook(lua);
-    stop_heartbeat();
+    heartbeat::stop();
 
     if let Some(ref net) = *NET.lock().unwrap() {
         if CONNECTED.load(Ordering::Relaxed) {
