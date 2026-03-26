@@ -63,7 +63,7 @@ async fn main() -> std::io::Result<()> {
     });
 
     let log_dir = PathBuf::from(&config.logging.log_dir);
-    let file_logger = file_logger::spawn_file_logger(log_dir);
+    let file_logger = file_logger::spawn_file_logger(log_dir, None);
 
     let tui_result = tokio::task::spawn_blocking(move || {
         let terminal = ratatui::init();
