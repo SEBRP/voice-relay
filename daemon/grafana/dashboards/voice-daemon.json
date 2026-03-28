@@ -24,7 +24,7 @@
     {
       "title": "Connected Peers",
       "type": "stat",
-      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
       "datasource": { "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
@@ -36,46 +36,6 @@
         }
       },
       "targets": [{ "expr": "voice_peers_connected{job=\"voice-relay\"}", "legendFormat": "" }]
-    },
-    {
-      "title": "Packets Relayed",
-      "type": "stat",
-      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
-      "datasource": { "uid": "${datasource}" },
-      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } } },
-      "targets": [{ "expr": "voice_packets_relayed_total{job=\"voice-relay\"}", "legendFormat": "" }]
-    },
-    {
-      "title": "Bytes Relayed",
-      "type": "stat",
-      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
-      "datasource": { "uid": "${datasource}" },
-      "fieldConfig": { "defaults": { "unit": "bytes", "color": { "mode": "fixed", "fixedColor": "blue" } } },
-      "targets": [{ "expr": "voice_bytes_relayed_total{job=\"voice-relay\"}", "legendFormat": "" }]
-    },
-    {
-      "title": "Heartbeats",
-      "type": "stat",
-      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
-      "datasource": { "uid": "${datasource}" },
-      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "green" } } },
-      "targets": [{ "expr": "voice_heartbeats_total{job=\"voice-relay\"}", "legendFormat": "" }]
-    },
-    {
-      "title": "Disconnects",
-      "type": "stat",
-      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
-      "datasource": { "uid": "${datasource}" },
-      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "orange" } } },
-      "targets": [{ "expr": "voice_disconnects_total{job=\"voice-relay\"}", "legendFormat": "" }]
-    },
-    {
-      "title": "Peers Reaped (timeout)",
-      "type": "stat",
-      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
-      "datasource": { "uid": "${datasource}" },
-      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "red" } } },
-      "targets": [{ "expr": "voice_peers_reaped_total{job=\"voice-relay\"}", "legendFormat": "" }]
     },
     {
       "title": "Connected Peers (over time)",
