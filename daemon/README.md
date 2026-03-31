@@ -1,6 +1,6 @@
 # daemon
 
-Async UDP relay daemon for voice rekay. Receives voice packets from any number of Garry's Mod servers and forwards them to all other connected servers.
+Async UDP relay daemon for voice relay. Receives voice packets from any number of Garry's Mod servers and forwards them to all other connected servers.
 
 ## Usage
 
