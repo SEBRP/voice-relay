@@ -297,63 +297,74 @@ unsafe fn install_voice_hook(lua: LuaState) {
 }
 
 unsafe fn find_server_internals(engine: &gmod::libloading::Library) {
-    match engine.get::<u8>(b"sv\0") {
+    // -- sv global --
+    let sv_found = match engine.get::<u8>(b"sv\0") {
         Ok(sym) => {
             SERVER_PTR.store(
                 &*sym as *const u8 as *mut std::ffi::c_void,
                 Ordering::Relaxed,
             );
-            msg!("Found server object (sv)");
+            println!("[voice-relay] sv: ok (dlsym)");
+            true
         }
-        Err(e) => {
-            warn!("sv dlsym lookup failed: {e}, trying ELF fallback...");
+        Err(_dlsym_err) => {
             #[cfg(target_os = "linux")]
             if let Some(addr) = elf_util::resolve_engine_symbol(b"sv\0") {
                 SERVER_PTR.store(addr as *mut std::ffi::c_void, Ordering::Relaxed);
-                warn!("Found server object (sv) via ELF fallback at {addr:#x}");
+                println!("[voice-relay] sv: ok (ELF fallback)");
+                true
             } else {
-                warn!("Could not find sv global by any method");
+                false
             }
+            #[cfg(not(target_os = "linux"))]
+            false
         }
+    };
+    if !sv_found {
+        warn!("sv: FAILED — dlsym and all fallbacks exhausted");
     }
 
-    match engine.get::<voice_hook::GetClientFn>(voice_hook::GET_CLIENT_SYMBOL) {
+    // -- GetClient --
+    let gc_found = match engine.get::<voice_hook::GetClientFn>(voice_hook::GET_CLIENT_SYMBOL) {
         Ok(sym) => {
             *GET_CLIENT.lock().unwrap() = Some(*sym);
-            msg!("Found CBaseServer::GetClient");
+            println!("[voice-relay] GetClient: ok (dlsym)");
+            true
         }
-        Err(e) => {
-            warn!("GetClient dlsym lookup failed: {e}, trying ELF fallback...");
+        Err(_dlsym_err) => {
             #[cfg(target_os = "linux")]
             if let Some(addr) = elf_util::resolve_engine_symbol(voice_hook::GET_CLIENT_SYMBOL) {
                 *GET_CLIENT.lock().unwrap() =
                     Some(std::mem::transmute::<usize, voice_hook::GetClientFn>(addr));
-                warn!("Found CBaseServer::GetClient via ELF fallback at {addr:#x}");
+                println!("[voice-relay] GetClient: ok (ELF fallback)");
+                true
             } else {
-                warn!("Could not find GetClient by any method");
+                false
             }
+            #[cfg(not(target_os = "linux"))]
+            false
         }
+    };
+    if !gc_found {
+        warn!("GetClient: FAILED — dlsym and all fallbacks exhausted");
     }
 }
 
 unsafe fn find_broadcast_voice(
     engine: &gmod::libloading::Library,
 ) -> Option<SvBroadcastVoiceDataFn> {
-    match engine.get::<SvBroadcastVoiceDataFn>(voice_hook::BROADCAST_VOICE_SYMBOL) {
-        Ok(func) => {
-            msg!("Found SV_BroadcastVoiceData via symbol");
-            return Some(*func);
-        }
-        Err(e) => warn!("SV_BroadcastVoiceData dlsym lookup failed: {e}"),
+    if let Ok(func) = engine.get::<SvBroadcastVoiceDataFn>(voice_hook::BROADCAST_VOICE_SYMBOL) {
+        println!("[voice-relay] BroadcastVoiceData: ok (dlsym)");
+        return Some(*func);
     }
 
     #[cfg(target_os = "linux")]
     if let Some(addr) = elf_util::resolve_engine_symbol(voice_hook::BROADCAST_VOICE_SYMBOL) {
-        warn!("Found SV_BroadcastVoiceData via ELF fallback at {addr:#x}");
+        println!("[voice-relay] BroadcastVoiceData: ok (ELF fallback)");
         return Some(std::mem::transmute(addr));
     }
 
-    warn!("SV_BroadcastVoiceData not found by any method");
+    warn!("BroadcastVoiceData: FAILED — dlsym and all fallbacks exhausted");
     None
 }
 

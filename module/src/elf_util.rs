@@ -127,18 +127,18 @@ fn find_elf_symbol(path: &str, symbol_name: &[u8], base_addr: usize) -> Option<u
     let data = match std::fs::read(path) {
         Ok(d) => d,
         Err(e) => {
-            warn!("ELF fallback: failed to read {path}: {e}");
+            msg!("ELF fallback: failed to read {path}: {e}");
             return None;
         }
     };
 
     if data.len() < 16 || &data[0..4] != b"\x7fELF" {
-        warn!("ELF fallback: not a valid ELF file: {path}");
+        msg!("ELF fallback: not a valid ELF file: {path}");
         return None;
     }
 
     if data[5] != 1 {
-        warn!("ELF fallback: big-endian ELF not supported");
+        msg!("ELF fallback: big-endian ELF not supported");
         return None;
     }
 
@@ -146,7 +146,7 @@ fn find_elf_symbol(path: &str, symbol_name: &[u8], base_addr: usize) -> Option<u
         1 => find_symbol_elf32(&data, symbol_name, base_addr),
         2 => find_symbol_elf64(&data, symbol_name, base_addr),
         _ => {
-            warn!("ELF fallback: unknown ELF class {}", data[4]);
+            msg!("ELF fallback: unknown ELF class {}", data[4]);
             None
         }
     }
