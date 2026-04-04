@@ -17,6 +17,18 @@
         "query": "prometheus",
         "current": {},
         "hide": 0
+      },
+      {
+        "name": "instance",
+        "label": "Instance",
+        "type": "query",
+        "datasource": { "uid": "${datasource}" },
+        "query": "label_values(voice_peers_connected{job=\"voice-relay\"}, instance)",
+        "multi": true,
+        "includeAll": true,
+        "current": { "selected": true, "text": "All", "value": "$__all" },
+        "refresh": 2,
+        "hide": 0
       }
     ]
   },
@@ -32,15 +44,64 @@
             { "color": "green", "value": null },
             { "color": "yellow", "value": 8 },
             { "color": "red", "value": 16 }
-          ]}
+          ]},
+          "color": { "mode": "thresholds" }
         }
       },
-      "targets": [{ "expr": "voice_peers_connected{job=\"voice-relay\"}", "legendFormat": "" }]
+      "options": { "graphMode": "area", "colorMode": "background" },
+      "targets": [{ "expr": "sum(voice_peers_connected{job=\"voice-relay\",instance=~\"$instance\"})", "legendFormat": "Peers" }]
     },
+    {
+      "title": "Packets / sec",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "pps",
+          "color": { "mode": "fixed", "fixedColor": "blue" }
+        }
+      },
+      "options": { "graphMode": "area", "colorMode": "background" },
+      "targets": [{ "expr": "sum(rate(voice_packets_relayed_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval]))", "legendFormat": "pkt/s" }]
+    },
+    {
+      "title": "Throughput",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "color": { "mode": "fixed", "fixedColor": "purple" }
+        }
+      },
+      "options": { "graphMode": "area", "colorMode": "background" },
+      "targets": [{ "expr": "sum(rate(voice_bytes_relayed_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval]))", "legendFormat": "bytes/s" }]
+    },
+    {
+      "title": "Relay Errors / min",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "uid": "${datasource}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cpm",
+          "thresholds": { "steps": [
+            { "color": "green", "value": null },
+            { "color": "red", "value": 1 }
+          ]},
+          "color": { "mode": "thresholds" }
+        }
+      },
+      "options": { "graphMode": "area", "colorMode": "background" },
+      "targets": [{ "expr": "sum(rate(voice_relay_errors_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval])) * 60", "legendFormat": "errors/min" }]
+    },
+
     {
       "title": "Connected Peers (over time)",
       "type": "timeseries",
-      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 4 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
       "datasource": { "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
@@ -48,14 +109,14 @@
         }
       },
       "targets": [{
-        "expr": "voice_peers_connected{job=\"voice-relay\"}",
-        "legendFormat": "peers"
+        "expr": "voice_peers_connected{job=\"voice-relay\",instance=~\"$instance\"}",
+        "legendFormat": "{{instance}}"
       }]
     },
     {
       "title": "Heartbeats / min",
       "type": "timeseries",
-      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 4 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
       "datasource": { "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
@@ -64,14 +125,14 @@
         }
       },
       "targets": [{
-        "expr": "rate(voice_heartbeats_total{job=\"voice-relay\"}[$__rate_interval]) * 60",
-        "legendFormat": "heartbeats/min"
+        "expr": "rate(voice_heartbeats_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval]) * 60",
+        "legendFormat": "{{instance}}"
       }]
     },
     {
-      "title": "Packets / sec",
+      "title": "Packets / sec (over time)",
       "type": "timeseries",
-      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 11 },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
       "datasource": { "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
@@ -80,14 +141,14 @@
         }
       },
       "targets": [{
-        "expr": "rate(voice_packets_relayed_total{job=\"voice-relay\"}[$__rate_interval])",
-        "legendFormat": "packets/s"
+        "expr": "rate(voice_packets_relayed_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval])",
+        "legendFormat": "{{instance}}"
       }]
     },
     {
       "title": "Throughput (bytes/sec)",
       "type": "timeseries",
-      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 11 },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
       "datasource": { "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
@@ -96,14 +157,14 @@
         }
       },
       "targets": [{
-        "expr": "rate(voice_bytes_relayed_total{job=\"voice-relay\"}[$__rate_interval])",
-        "legendFormat": "bytes/s"
+        "expr": "rate(voice_bytes_relayed_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval])",
+        "legendFormat": "{{instance}}"
       }]
     },
     {
       "title": "Disconnects & Reaps / min",
       "type": "timeseries",
-      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 18 },
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 20 },
       "datasource": { "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
@@ -112,19 +173,19 @@
       },
       "targets": [
         {
-          "expr": "rate(voice_disconnects_total{job=\"voice-relay\"}[$__rate_interval]) * 60",
-          "legendFormat": "disconnects"
+          "expr": "rate(voice_disconnects_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval]) * 60",
+          "legendFormat": "disconnects ({{instance}})"
         },
         {
-          "expr": "rate(voice_peers_reaped_total{job=\"voice-relay\"}[$__rate_interval]) * 60",
-          "legendFormat": "reaped (timeout)"
+          "expr": "rate(voice_peers_reaped_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval]) * 60",
+          "legendFormat": "reaped ({{instance}})"
         }
       ]
     },
     {
-      "title": "Relay Errors / min",
+      "title": "Relay Errors / min (over time)",
       "type": "timeseries",
-      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 25 },
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 27 },
       "datasource": { "uid": "${datasource}" },
       "fieldConfig": {
         "defaults": {
@@ -134,11 +195,11 @@
         }
       },
       "targets": [{
-        "expr": "rate(voice_relay_errors_total{job=\"voice-relay\"}[$__rate_interval]) * 60",
-        "legendFormat": "relay errors/min"
+        "expr": "rate(voice_relay_errors_total{job=\"voice-relay\",instance=~\"$instance\"}[$__rate_interval]) * 60",
+        "legendFormat": "relay errors ({{instance}})"
       }]
     }
   ],
   "schemaVersion": 37,
-  "version": 1
+  "version": 2
 }
