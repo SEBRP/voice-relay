@@ -25,7 +25,11 @@ async fn main() -> std::io::Result<()> {
 
     let is_tty = std::io::stdout().is_terminal();
     let log_buffer = LogBuffer::new();
-    tracing_init::init_tracing(is_tty, &log_buffer, Some(&config.logging.log_dir));
+    tracing_init::init_tracing(
+        is_tty,
+        &log_buffer,
+        std::path::Path::new("/var/voice-relay/logs"),
+    );
 
     if let Some(ref addr_str) = config.metrics.bind {
         match metrics_init::init_prometheus(addr_str, |b| b) {

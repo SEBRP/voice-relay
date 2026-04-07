@@ -18,7 +18,10 @@ FROM alpine:3.21
 
 COPY --from=builder /build/daemon/target/release/daemon /usr/local/bin/daemon
 
+RUN mkdir -p /var/voice-relay/logs
+
 EXPOSE 4000/udp
+VOLUME ["/var/voice-relay/logs"]
 
 ENTRYPOINT ["daemon"]
 CMD ["--config", "/app/config.toml"]

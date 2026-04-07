@@ -7,8 +7,6 @@ pub struct Config {
     pub relay: RelayConfig,
     #[serde(default)]
     pub metrics: MetricsConfig,
-    #[serde(default)]
-    pub logging: LoggingConfig,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -34,5 +32,3 @@ pub struct MetricsConfig {
     /// Optional Prometheus metrics endpoint (e.g. "0.0.0.0:9100").
     pub bind: Option<String>,
 }
-
-pub use multi_server_common::config::LoggingConfig;

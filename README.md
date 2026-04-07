@@ -104,7 +104,7 @@ Standalone async relay daemon (tokio). Receives voice packets from any number of
 - **Status bar** — log level buttons, keybind hints, Docker detach instructions
 - 3-tier log filter: **Info** → **Heartbeat** → **Verbose** (press `1`/`2`/`3` or `Tab`)
 
-**File logging:** All events written to `YYYY/MM/DD.log` with `[HH:MM:SS] [LEVEL]` timestamps. Directory configurable via `VOICE_RELAY_LOG_DIR` (default `/var/log/voice_relay`), mounted as `./logs` in docker-compose.
+**File logging:** All events written to `/var/voice-relay/logs/YYYY/MM/DD.log` with `[HH:MM:SS] [LEVEL]` timestamps. Mounted as a named volume in docker-compose.
 
 ```bash
 ./daemon          # default port 4000
@@ -143,12 +143,12 @@ docker attach daemon
 
 # Or build manually
 docker build -f daemon/Dockerfile -t daemon .
-docker run -d -p 4000:4000/udp -v ./logs:/var/log/voice_relay daemon
+docker run -d -p 4000:4000/udp -v voice-relay-logs:/var/voice-relay/logs daemon
 ```
 
 Pre-built image tarballs (`daemon-docker.tar.gz`) are attached to GitHub releases:
 
 ```bash
 docker load < daemon-docker.tar.gz
-docker run -d -p 4000:4000/udp -v ./logs:/var/log/voice_relay daemon
+docker run -d -p 4000:4000/udp -v voice-relay-logs:/var/voice-relay/logs daemon
 ```

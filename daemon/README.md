@@ -19,7 +19,7 @@ docker attach voice-daemon
 docker build -f Dockerfile -t daemon ..
 docker run -d -p 4000:4000/udp \
   -v ./config.toml:/app/config.toml:ro \
-  -v ./logs:/var/log/voice-daemon \
+  -v voice-relay-logs:/var/voice-relay/logs \
   daemon
 ```
 

@@ -9,7 +9,3 @@ port = 4000
 [metrics]
 # Optional Prometheus metrics endpoint.
 bind = "0.0.0.0:9100"
-
-[logging]
-# Directory for daily log files (YYYY/MM/DD.log)
-log_dir = "/var/log/voice-daemon"
