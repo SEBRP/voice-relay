@@ -6,29 +6,13 @@ use std::time::Instant;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
 use tokio::time::{self, Duration};
+use tracing::{debug, info, trace};
 
 use protocol::{self as protocol, HeaderError, PacketType, HEADER_SIZE, MAX_PACKET_SIZE, STEAMID_SIZE, CHANNEL_SIZE};
 
 const STALE_TIMEOUT: Duration = Duration::from_secs(90);
 const CLEANUP_INTERVAL: Duration = Duration::from_secs(10);
 const DAEMON_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LogLevel {
-    Info = 1,
-    Heartbeat = 2,
-    Verbose = 3,
-}
-
-impl LogLevel {
-    pub fn label(self) -> &'static str {
-        match self {
-            LogLevel::Info => "Info",
-            LogLevel::Heartbeat => "Heartbeat",
-            LogLevel::Verbose => "Verbose",
-        }
-    }
-}
 
 #[derive(Clone)]
 pub struct PeerInfo {
@@ -37,8 +21,9 @@ pub struct PeerInfo {
     pub packets_relayed: u64,
 }
 
+/// Events emitted by the server to the TUI. Log events now flow through
+/// `tracing` directly; this channel only carries peer-list updates.
 pub enum ServerEvent {
-    Log(LogLevel, String),
     PeerUpdate(Vec<PeerInfo>),
 }
 
@@ -52,7 +37,7 @@ impl RelayServer {
     pub async fn new(bind: std::net::IpAddr, port: u16, tx: mpsc::UnboundedSender<ServerEvent>) -> std::io::Result<Self> {
         let addr = std::net::SocketAddr::new(bind, port);
         let socket = UdpSocket::bind(addr).await?;
-        tx.send(ServerEvent::Log(LogLevel::Info, format!("Listening on {}", addr))).ok();
+        info!("Listening on {}", addr);
         Ok(Self {
             socket,
             peers: HashMap::new(),
@@ -70,7 +55,7 @@ impl RelayServer {
                 result = self.socket.recv_from(&mut buf) => {
                     match result {
                         Ok((len, src)) => self.handle_packet(&buf[..len], src).await,
-                        Err(e) => self.log(LogLevel::Info, format!("recv_from error: {}", e)),
+                        Err(e) => info!("recv_from error: {}", e),
                     }
                 }
                 _ = cleanup_interval.tick() => {
@@ -80,9 +65,9 @@ impl RelayServer {
                     self.send_daemon_heartbeat().await;
                 }
                 _ = shutdown.changed() => {
-                    self.log(LogLevel::Info, "Shutdown signal received, notifying peers...".to_string());
+                    info!("Shutdown signal received, notifying peers...");
                     self.notify_peers_shutdown().await;
-                    self.log(LogLevel::Info, "Daemon stopped".to_string());
+                    info!("Daemon stopped");
                     return;
                 }
             }
@@ -93,19 +78,19 @@ impl RelayServer {
         let ptype = match protocol::validate_header(data) {
             Ok(t) => t,
             Err(HeaderError::VersionMismatch { remote }) => {
-                self.log(LogLevel::Info, format!(
+                info!(
                     "Protocol version mismatch from {} — remote v{}, expected v{}",
                     src, remote, protocol::VERSION,
-                ));
+                );
                 return;
             }
             Err(e) => {
-                self.log(LogLevel::Info, format!(
+                info!(
                     "Invalid packet from {} ({} bytes) — {:?}",
                     src,
                     data.len(),
                     e,
-                ));
+                );
                 return;
             }
         };
@@ -113,11 +98,11 @@ impl RelayServer {
         match ptype {
             PacketType::Voice => {
                 if data.len() < HEADER_SIZE + STEAMID_SIZE + CHANNEL_SIZE {
-                    self.log(LogLevel::Info, format!(
+                    info!(
                         "Voice packet from {} too short ({} bytes)",
                         src,
                         data.len(),
-                    ));
+                    );
                     return;
                 }
 
@@ -131,13 +116,13 @@ impl RelayServer {
                         .try_into()
                         .unwrap(),
                 );
-                self.log(LogLevel::Verbose, format!(
+                trace!(
                     "Voice from {} (SteamID: {}, channel: {}) — {} bytes payload",
                     src,
                     steamid,
                     channel,
                     data.len() - HEADER_SIZE,
-                ));
+                );
 
                 self.touch_peer(src, true);
                 self.relay_to_others(data, src).await;
@@ -145,10 +130,10 @@ impl RelayServer {
             PacketType::Heartbeat => {
                 self.touch_peer(src, false);
                 metrics::counter!("voice_heartbeats_total").increment(1);
-                self.log(LogLevel::Heartbeat, format!("Heartbeat from {}", src));
+                debug!("Heartbeat from {}", src);
             }
             PacketType::Disconnect => {
-                self.log(LogLevel::Info, format!("Server {} disconnected", src));
+                info!("Server {} disconnected", src);
                 self.peers.remove(&src);
                 metrics::counter!("voice_disconnects_total").increment(1);
                 metrics::gauge!("voice_peers_connected").set(self.peers.len() as f64);
@@ -181,11 +166,11 @@ impl RelayServer {
         };
 
         if is_new {
-            self.log(LogLevel::Info, format!(
+            info!(
                 "New server registered: {} (total: {})",
                 addr,
                 self.peers.len(),
-            ));
+            );
             metrics::gauge!("voice_peers_connected").set(self.peers.len() as f64);
         }
         self.emit_peer_update();
@@ -194,25 +179,25 @@ impl RelayServer {
     async fn relay_to_others(&self, data: &[u8], sender: SocketAddr) {
         let peer_count = self.peers.len().saturating_sub(1);
         if peer_count == 0 {
-            self.log(LogLevel::Verbose, "No other peers to relay to".to_string());
+            trace!("No other peers to relay to");
             return;
         }
 
         metrics::counter!("voice_packets_relayed_total").increment(peer_count as u64);
         metrics::counter!("voice_bytes_relayed_total").increment((data.len() * peer_count) as u64);
 
-        self.log(LogLevel::Verbose, format!(
+        trace!(
             "Relaying {} bytes to {} peer(s)",
             data.len(),
             peer_count,
-        ));
+        );
 
         for peer in self.peers.keys() {
             if *peer == sender {
                 continue;
             }
             if let Err(e) = self.socket.send_to(data, peer).await {
-                self.log(LogLevel::Info, format!("Failed to relay to {}: {}", peer, e));
+                info!("Failed to relay to {}: {}", peer, e);
                 metrics::counter!("voice_relay_errors_total").increment(1);
             }
         }
@@ -225,13 +210,11 @@ impl RelayServer {
             if elapsed < STALE_TIMEOUT {
                 true
             } else {
-                self.tx
-                    .send(ServerEvent::Log(LogLevel::Info, format!(
-                        "Server {} timed out ({}s since last packet)",
-                        addr,
-                        elapsed.as_secs(),
-                    )))
-                    .ok();
+                info!(
+                    "Server {} timed out ({}s since last packet)",
+                    addr,
+                    elapsed.as_secs(),
+                );
                 false
             }
         });
@@ -248,10 +231,6 @@ impl RelayServer {
         self.tx.send(ServerEvent::PeerUpdate(peers)).ok();
     }
 
-    fn log(&self, level: LogLevel, msg: String) {
-        self.tx.send(ServerEvent::Log(level, msg)).ok();
-    }
-
     async fn notify_peers_shutdown(&self) {
         let header = protocol::build_header(protocol::PacketType::Disconnect);
         for peer in self.peers.keys() {
@@ -266,13 +245,13 @@ impl RelayServer {
         let header = protocol::build_header(PacketType::DaemonHeartbeat);
         for peer in self.peers.keys() {
             if let Err(e) = self.socket.send_to(&header, peer).await {
-                self.log(LogLevel::Heartbeat, format!("Daemon heartbeat send to {} failed: {}", peer, e));
+                debug!("Daemon heartbeat send to {} failed: {}", peer, e);
             }
         }
-        self.log(LogLevel::Heartbeat, format!(
+        debug!(
             "Sent daemon heartbeat to {} peer(s)",
             self.peers.len(),
-        ));
+        );
     }
 }
 
@@ -293,21 +272,6 @@ mod tests {
 
     fn dummy_addr(port: u16) -> SocketAddr {
         SocketAddr::new(Ipv4Addr::new(10, 0, 0, 1).into(), port)
-    }
-
-    // -- LogLevel -----------------------------------------------------------
-
-    #[test]
-    fn log_level_label() {
-        assert_eq!(LogLevel::Info.label(), "Info");
-        assert_eq!(LogLevel::Heartbeat.label(), "Heartbeat");
-        assert_eq!(LogLevel::Verbose.label(), "Verbose");
-    }
-
-    #[test]
-    fn log_level_ordering() {
-        assert!(LogLevel::Info < LogLevel::Heartbeat);
-        assert!(LogLevel::Heartbeat < LogLevel::Verbose);
     }
 
     // -- touch_peer ---------------------------------------------------------

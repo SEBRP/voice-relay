@@ -13,8 +13,7 @@ Async UDP relay daemon for voice relay. Receives voice packets from any number o
 
 ```bash
 docker compose up -d
-docker attach voice-daemon     # view TUI
-# Ctrl+P, Ctrl+Q to detach
+docker attach voice-daemon
 
 # Or manually:
 docker build -f Dockerfile -t daemon ..
@@ -23,27 +22,6 @@ docker run -d -p 4000:4000/udp \
   -v ./logs:/var/log/voice-daemon \
   daemon
 ```
-
-Pre-built image tarballs are attached to GitHub releases:
-
-```bash
-docker load < daemon-docker.tar.gz
-```
-
-## Terminal UI
-
-- **Connections table** — address, time since last packet (color-coded), packets relayed
-- **Log panel** — timestamped, color-coded scrolling log
-- **Status bar** — log level buttons, keybind hints
-- Press `1`/`2`/`3` or `Tab` to cycle: **Info** → **Heartbeat** → **Verbose**
-- `q`/`Esc` to quit, `Ctrl+P,Q` to detach in Docker
-
-## File logging
-
-All events written to `YYYY/MM/DD.log` with `[HH:MM:SS] [LEVEL]` timestamps.
-
-- Default directory: `/var/log/voice-daemon`
-- Configure via `logging.log_dir` in `config.toml`
 
 ## How it works
 

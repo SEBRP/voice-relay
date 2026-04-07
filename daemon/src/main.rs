@@ -2,11 +2,14 @@ mod config;
 mod server;
 mod tui;
 
-use std::path::PathBuf;
+use std::io::IsTerminal;
 
 use tokio::sync::{mpsc, watch};
+use tracing::info;
 
-use multi_server_common::file_logger;
+use multi_server_common::log_buffer::LogBuffer;
+use multi_server_common::metrics_init;
+use multi_server_common::tracing_init;
 use config::Config;
 use server::RelayServer;
 use tui::Tui;
@@ -20,62 +23,59 @@ async fn main() -> std::io::Result<()> {
             std::process::exit(1);
         });
 
+    let is_tty = std::io::stdout().is_terminal();
+    let log_buffer = LogBuffer::new();
+    tracing_init::init_tracing(is_tty, &log_buffer, Some(&config.logging.log_dir));
+
+    if let Some(ref addr_str) = config.metrics.bind {
+        match metrics_init::init_prometheus(addr_str, |b| b) {
+            Ok(addr) => info!("Prometheus metrics on http://{addr}/metrics"),
+            Err(e) => {
+                eprintln!("{e:#}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    info!("voice-daemon v{}", env!("CARGO_PKG_VERSION"));
+
     let (tx, rx) = mpsc::unbounded_channel();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    if let Some(ref addr_str) = config.metrics.bind {
-        let addr: std::net::SocketAddr = addr_str.parse().unwrap_or_else(|_| {
-            eprintln!("Invalid metrics bind address: {addr_str}");
-            std::process::exit(1);
-        });
-        metrics_exporter_prometheus::PrometheusBuilder::new()
-            .with_http_listener(addr)
-            .install()
-            .expect("Failed to install Prometheus exporter");
-    }
-
-    tx.send(server::ServerEvent::Log(server::LogLevel::Info, format!(
-        "voice-daemon v{}",
-        env!("CARGO_PKG_VERSION"),
-    )))
-    .ok();
-
     let bind = config.relay.bind;
     let port = config.relay.port;
-    let server_tx = tx.clone();
     let server_handle = tokio::spawn(async move {
-        let server = RelayServer::new(bind, port, server_tx)
+        let server = RelayServer::new(bind, port, tx)
             .await
             .expect("Failed to bind UDP socket");
         server.run(shutdown_rx).await;
     });
 
     // Ctrl+C triggers graceful shutdown of the server task
-    let signal_tx = tx.clone();
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
-            signal_tx.send(server::ServerEvent::Log(
-                server::LogLevel::Info,
-                "Ctrl+C received, shutting down...".to_string(),
-            )).ok();
+            info!("Ctrl+C received, shutting down...");
             let _ = shutdown_tx.send(true);
         }
     });
 
-    let log_dir = PathBuf::from(&config.logging.log_dir);
-    let file_logger = file_logger::spawn_file_logger(log_dir, None);
+    if is_tty {
+        let tui_result = tokio::task::spawn_blocking(move || {
+            let terminal = ratatui::init();
+            let result = Tui::new(rx, log_buffer).run(terminal);
+            ratatui::restore();
+            result
+        })
+        .await
+        .unwrap();
 
-    let tui_result = tokio::task::spawn_blocking(move || {
-        let terminal = ratatui::init();
-        let result = Tui::new(rx, file_logger).run(terminal);
-        ratatui::restore();
-        result
-    })
-    .await
-    .unwrap();
-
-    // If TUI exits (user pressed q), also stop the server
-    let _ = server_handle.abort();
-
-    tui_result
+        server_handle.abort();
+        tui_result
+    } else {
+        info!("No TTY detected — running in headless mode (logs only)");
+        let _ = tokio::signal::ctrl_c().await;
+        server_handle.abort();
+        drop(rx);
+        Ok(())
+    }
 }

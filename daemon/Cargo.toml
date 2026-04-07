@@ -13,6 +13,7 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.9.8"
 metrics = "0.24"
 metrics-exporter-prometheus = { version = "0.18.1", default-features = false, features = ["http-listener"] }
+tracing = "0.1"
 
 # Shared library
 multi-server-common = { git = "https://github.com/SEBRP/multi-server-common.git", branch = "main" }
