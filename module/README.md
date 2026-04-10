@@ -40,4 +40,7 @@ voice_relay.IsConnected()                  -- true/false
 voice_relay.CrossServerVoice(sid64, true)  -- enable relay for a player
 voice_relay.SetDebug(true)                 -- toggle verbose logging
 voice_relay.GetDebug()                     -- check debug state
+voice_relay.GetStats()                     -- returns table with connection/relay stats
+voice_relay.DumpIClient()                  -- debug dump of IClient data
+voice_relay.GetEnv(key)                    -- read an environment variable
 ```

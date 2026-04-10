@@ -7,10 +7,10 @@ Zero runtime dependencies.
 ## Wire format
 
 ```
-[4B magic "GM8B"] [1B version] [1B type] [payload...]
+[4B magic "SEBV"] [1B version] [1B type] [payload...]
 ```
 
-Voice payload: `[8B SteamID64 LE] [raw voice data]`
+Voice payload: `[8B SteamID64 LE] [2B channel LE] [raw voice data]`
 
 ## Packet types
 
@@ -23,10 +23,8 @@ Voice payload: `[8B SteamID64 LE] [raw voice data]`
 
 ## Exports
 
-- **Constants:** `MAGIC`, `VERSION`, `HEADER_SIZE`, `STEAMID_SIZE`, `MAX_PACKET_SIZE`
-- **Types:** `PacketType`, `HeaderError`
+- **Constants:** `MAGIC`, `VERSION`, `HEADER_SIZE`, `STEAMID_SIZE`, `CHANNEL_SIZE`, `MAX_PACKET_SIZE`
+- **Types:** `PacketType`, `HeaderError` (`TooShort`, `BadMagic`, `VersionMismatch { remote }`, `UnknownType`)
 - **Functions:** `validate_header()`, `build_header()`, `epoch_secs()`
-
-`validate_header()` returns `Result<PacketType, HeaderError>` with `HeaderError::VersionMismatch { remote }` for protocol version detection.
 
 See the [root README](../README.md) for full project documentation.

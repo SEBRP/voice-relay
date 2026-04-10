@@ -21,19 +21,13 @@ Built in Rust. ~2,400 lines across 3 crates + 84 lines of Lua. Production-ready 
 
 ## Crates
 
-### `protocol`
+### [`protocol`](protocol/)
 
-Shared library crate — single source of truth for the wire format. Zero runtime dependencies.
+Shared library crate — single source of truth for the wire format. See [protocol/README.md](protocol/README.md) for wire format, packet types, and exports.
 
-- **Framing:** `[4B magic "GM8B"] [1B version] [1B type] [payload...]`
-- **Packet types:** `Voice` (0x01), `Heartbeat` (0x02), `Disconnect` (0x03), `DaemonHeartbeat` (0x04)
-- **Voice payload:** `[8B SteamID64 LE] [raw voice data]`
-- **Shared constants:** `MAX_PACKET_SIZE` (8192), `HEADER_SIZE`, `STEAMID_SIZE`
-- **Utilities:** `validate_header()` (with `HeaderError::VersionMismatch`), `build_header()`, `epoch_secs()`
+### [`voice_relay`](module/)
 
-### `voice_relay`
-
-Garry's Mod binary module (`cdylib`) loaded via `require("voice_relay")`.
+Garry's Mod binary module (`cdylib`) loaded via `require("voice_relay")`. See [module/README.md](module/README.md) for Lua API, build targets, and platform support.
 
 **Voice sending:**
 
@@ -62,28 +56,9 @@ Garry's Mod binary module (`cdylib`) loaded via `require("voice_relay")`.
 - Slot-stolen detection: if a bot's engine SteamID changes, it's removed and respawned
 - All bots removed when the last real player disconnects
 
-**Lua API** (global `voice_relay` table):
-
-| Function | Description |
-|-- -|---|
-| `voice_relay.Connect(ip, port)` | Connect to daemon — opens socket, starts receiver, heartbeat, bot management |
-| `voice_relay.IsConnected()` | Whether the daemon is currently reachable |
-| `voice_relay.CrossServerVoice(steamid64, enabled)` | Enable/disable cross-server voice relay for a player |
-| `voice_relay.SetDebug(enabled)` | Toggle verbose debug logging |
-| `voice_relay.GetDebug()` | Check if debug logging is enabled |
-
 **Cross-server PTT:** Normal voice key (V) stays local-only. Hold **M** to transmit cross-server — the client Lua activates the microphone via `permissions.EnableVoiceChat` and notifies the server, which gates the relay.
 
-**Platform support:**
-
-| Platform | Engine discovery | Notes |
-|-- -|--- |--- |
-| Linux x86 | `dlsym` + ELF32 `.symtab` fallback | Production-ready |
-| Linux x64 | `dlsym` + ELF64 `.symtab` fallback | Production-ready |
-| Windows x86 | Sig scan (3 patterns) + `thiscall` | Experimental — sigs unverified |
-| Windows x64 | Sig scan (1 pattern) + C ABI | Experimental — sigs unverified |
-
-### `daemon`
+### [`daemon`](daemon/)
 
 Standalone async relay daemon (tokio). Receives voice packets from any number of Gmod servers and redistributes them to all others.
 
@@ -111,6 +86,12 @@ Standalone async relay daemon (tokio). Receives voice packets from any number of
 ./daemon 5000     # custom port
 ```
 
+Standalone async relay daemon (tokio). See [daemon/README.md](daemon/README.md) for usage, Docker, TUI, and file logging docs.
+
+### [`gmod-addon`](gmod-addon/)
+
+Lua addon for the Garry's Mod server. Handles cross-server PTT keybinding and voice relay integration.
+
 ## Building
 
 **Daemon** (any platform):
@@ -123,7 +104,7 @@ cargo build --release
 **Gmod module** (must target the server's OS — requires Rust nightly):
 
 ```bash
-cd voice_relay
+cd module
 cargo build --release --target i686-unknown-linux-gnu         # Linux 32-bit
 cargo build --release --target x86_64-unknown-linux-gnu       # Linux 64-bit
 cargo build --release --target i686-pc-windows-msvc           # Windows 32-bit
@@ -133,20 +114,11 @@ cargo build --release --target x86_64-pc-windows-msvc         # Windows 64-bit
 ## Docker
 
 ```bash
-# docker compose (includes log volume mount)
-cd daemon
-docker compose up -d
-
-# Attach to TUI / detach without stopping
-docker attach daemon
-# Ctrl+P, Ctrl+Q
-
-# Or build manually
 docker build -f daemon/Dockerfile -t daemon .
 docker run -d -p 4000:4000/udp -v voice-relay-logs:/var/voice-relay/logs daemon
 ```
 
-Pre-built image tarballs (`daemon-docker.tar.gz`) are attached to GitHub releases:
+Docker Image is uploaded to github registry
 
 ```bash
 docker load < daemon-docker.tar.gz
