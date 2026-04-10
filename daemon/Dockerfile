@@ -16,7 +16,7 @@ RUN --mount=type=secret,id=git_token \
 
 FROM alpine:3.21
 
-COPY --from=builder /build/daemon/target/release/daemon /usr/local/bin/daemon
+COPY --from=builder /build/daemon/target/release/voice-relay-daemon /usr/local/bin/daemon
 
 RUN mkdir -p /var/voice-relay/logs
 
