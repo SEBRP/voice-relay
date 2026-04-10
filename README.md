@@ -119,4 +119,3 @@ docker run -d -p 4000:4000/udp -v voice-relay-logs:/var/voice-relay/logs daemon
 ```
 
 Docker Image is uploaded to github registry
-
