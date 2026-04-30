@@ -1,6 +1,6 @@
 FROM rust:1.94.1-alpine AS builder
 
-RUN apk add --no-cache musl-dev git ca-certificates pkg-config
+RUN apk add --no-cache musl-dev git ca-certificates pkgconf
 
 WORKDIR /build
 
