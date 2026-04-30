@@ -1,6 +1,6 @@
 [package]
 name = "voice-relay"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "Garry's Mod binary module for inter-server voice chat relay (inspired by gm_8bit)"
 
