@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,11 +9,6 @@ use crate::receiver::VoicePacket;
 use crate::voice_hook;
 use crate::{DETOUR, GET_CLIENT, PLAYER_COUNT, SERVER_PTR, VOICE_QUEUE};
 
-// -- Diagnostic counters (queryable via voice_relay.GetStats()) ----------------
-pub(crate) static STAT_PACKETS_RECEIVED: AtomicU64 = AtomicU64::new(0);
-pub(crate) static STAT_PACKETS_INJECTED: AtomicU64 = AtomicU64::new(0);
-pub(crate) static STAT_PACKETS_DROPPED: AtomicU64 = AtomicU64::new(0);
-pub(crate) static STAT_INJECT_CALLS: AtomicU64 = AtomicU64::new(0);
 
 const MAX_VOICE_BOTS: usize = 30;
 const BOT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -411,7 +406,6 @@ pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
                 } else {
                     let pkt_count = pkts.len();
                     msg!("Bot for {steamid} not yet active (pending), buffered {pkt_count} packet(s) will be dropped");
-                    STAT_PACKETS_DROPPED.fetch_add(pkt_count as u64, Ordering::Relaxed);
                 }
             } else if available_slots > 0 {
                 let channel = pkts.first().map(|p| p.channel).unwrap_or(0);
@@ -419,7 +413,6 @@ pub(crate) unsafe fn think_hook(lua: LuaState) -> i32 {
                 available_slots -= 1;
             } else {
                 let pkt_count = pkts.len();
-                STAT_PACKETS_DROPPED.fetch_add(pkt_count as u64, Ordering::Relaxed);
                 warn!("Max voice bots ({MAX_VOICE_BOTS}) reached, dropping {pkt_count} packet(s) from {steamid}");
             }
         }
@@ -510,8 +503,6 @@ unsafe fn inject_voice_packets(
         None => return true,
     };
 
-    STAT_INJECT_CALLS.fetch_add(1, Ordering::Relaxed);
-
     // Source engine client-side voice has built-in jitter buffering, so injecting
     // multiple packets in a single tick is safe — the client decoder processes
     // frames sequentially at codec rate regardless of server-side batching.
@@ -531,7 +522,6 @@ unsafe fn inject_voice_packets(
             speaker_steamid as i64,
         );
 
-        STAT_PACKETS_INJECTED.fetch_add(1, Ordering::Relaxed);
     }
 
     true

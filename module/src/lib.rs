@@ -5,11 +5,7 @@ extern crate gmod;
 
 #[macro_export]
 macro_rules! msg {
-    ($($arg:tt)*) => {
-        if $crate::DEBUG.load(::std::sync::atomic::Ordering::Relaxed) {
-            println!("[voice-relay] {}", format_args!($($arg)*));
-        }
-    };
+    ($($arg:tt)*) => { let _ = format_args!($($arg)*); };
 }
 
 #[macro_export]
@@ -47,7 +43,6 @@ pub(crate) static GET_CLIENT: LazyLock<Mutex<Option<voice_hook::GetClientFn>>> =
 pub(crate) static CROSS_SERVER_SPEAKERS: LazyLock<Mutex<HashMap<u64, u16>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub(crate) static SERVER_PTR: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
-pub static DEBUG: AtomicBool = AtomicBool::new(false);
 static CONNECTED: AtomicBool = AtomicBool::new(false);
 
 /// Tracks whether Connect() has been called and resources are allocated.
@@ -150,115 +145,6 @@ unsafe fn cross_server_voice(lua: LuaState) -> i32 {
             speakers.remove(&steamid);
         }
     }
-    0
-}
-
-/// voice_relay.SetDebug(enabled)
-#[lua_function]
-unsafe fn set_debug(lua: LuaState) -> i32 {
-    let enabled = lua.get_boolean(1);
-    DEBUG.store(enabled, Ordering::Relaxed);
-    if enabled {
-        println!("[voice-relay] Debug logging enabled");
-    } else {
-        println!("[voice-relay] Debug logging disabled");
-    }
-    0
-}
-
-/// voice_relay.GetDebug() -> bool
-#[lua_function]
-unsafe fn get_debug(lua: LuaState) -> i32 {
-    lua.push_boolean(DEBUG.load(Ordering::Relaxed));
-    1
-}
-
-/// voice_relay.GetStats() -> table { received, injected, dropped, inject_calls }
-/// Diagnostic counters for monitoring voice relay health at runtime.
-#[lua_function]
-unsafe fn get_stats(lua: LuaState) -> i32 {
-    use bots::{STAT_PACKETS_RECEIVED, STAT_PACKETS_INJECTED, STAT_PACKETS_DROPPED, STAT_INJECT_CALLS};
-    lua.new_table();
-
-    lua.push_number(STAT_PACKETS_RECEIVED.load(Ordering::Relaxed) as f64);
-    lua.set_field(-2, lua_string!("received"));
-
-    lua.push_number(STAT_PACKETS_INJECTED.load(Ordering::Relaxed) as f64);
-    lua.set_field(-2, lua_string!("injected"));
-
-    lua.push_number(STAT_PACKETS_DROPPED.load(Ordering::Relaxed) as f64);
-    lua.set_field(-2, lua_string!("dropped"));
-
-    lua.push_number(STAT_INJECT_CALLS.load(Ordering::Relaxed) as f64);
-    lua.set_field(-2, lua_string!("inject_calls"));
-
-    lua.push_boolean(CONNECTED.load(Ordering::Relaxed));
-    lua.set_field(-2, lua_string!("connected"));
-
-    let queue_len = match VOICE_QUEUE.lock() {
-        Ok(q) => q.len(),
-        Err(_) => 0,
-    };
-    lua.push_number(queue_len as f64);
-    lua.set_field(-2, lua_string!("queue_len"));
-
-    1
-}
-
-/// voice_relay.DumpIClient(player_slot)
-/// Diagnostic: scan a player's IClient memory for SteamID-like values.
-/// Helps find the correct ICLIENT_STEAMID_OFFSET after engine updates.
-/// Usage: `lua_run voice_relay.DumpIClient(0)` (slot 0 = first player)
-#[lua_function]
-unsafe fn dump_iclient(lua: LuaState) -> i32 {
-    let slot = lua.check_number(1) as i32;
-
-    let sv = SERVER_PTR.load(Ordering::Relaxed);
-    let get_client = match *GET_CLIENT.lock().unwrap() {
-        Some(f) if !sv.is_null() => f,
-        _ => {
-            warn!("DumpIClient: sv or GetClient not available");
-            return 0;
-        }
-    };
-
-    let iclient = get_client(sv, slot);
-    if iclient.is_null() {
-        warn!("DumpIClient: GetClient({slot}) returned null");
-        return 0;
-    }
-
-    // SteamID64 for a real player starts with 7656119xxxxxxxxxx
-    // That's 0x0110000100000000 + account_id range
-    const STEAM_BASE: u64 = 76561197960265728; // 0x0110000100000001
-    const STEAM_MAX: u64 = 76561202255233023;  // generous upper bound
-
-    println!("[voice-relay] DumpIClient: slot={slot}, IClient={iclient:?}");
-    println!("[voice-relay] Current ICLIENT_STEAMID_OFFSET = {}", voice_hook::ICLIENT_STEAMID_OFFSET);
-
-    // Scan bytes 0..512 for anything that looks like a SteamID64
-    let base = iclient as *const u8;
-    for offset in 0..504_usize {
-        let val: u64 = std::ptr::read_unaligned(base.add(offset) as *const u64);
-        if val >= STEAM_BASE && val <= STEAM_MAX {
-            let marker = if offset == voice_hook::ICLIENT_STEAMID_OFFSET {
-                " ← CURRENT OFFSET"
-            } else {
-                ""
-            };
-            println!("[voice-relay]   offset {offset}: SteamID64 = {val}{marker}");
-        }
-    }
-
-    // Also show what the current offset actually reads
-    let current_val: u64 = std::ptr::read_unaligned(
-        base.add(voice_hook::ICLIENT_STEAMID_OFFSET) as *const u64,
-    );
-    println!(
-        "[voice-relay] Value at current offset {}: {current_val} (hex: {current_val:#018x})",
-        voice_hook::ICLIENT_STEAMID_OFFSET,
-    );
-
     0
 }
 
@@ -461,10 +347,6 @@ unsafe fn register_lua_api(lua: LuaState) {
         ("Connect", connect as _),
         ("IsConnected", is_connected as _),
         ("CrossServerVoice", cross_server_voice as _),
-        ("SetDebug", set_debug as _),
-        ("GetDebug", get_debug as _),
-        ("GetStats", get_stats as _),
-        ("DumpIClient", dump_iclient as _),
         ("GetEnv", get_env as _),
     ] {
         lua.push_string(name);

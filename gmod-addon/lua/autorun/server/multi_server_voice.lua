@@ -47,7 +47,7 @@ end)
 
 hook.Add("PlayerCanHearPlayersVoice", "__voice-relay_voice_routing", function(listener, talker)
     -- talker.voice_relay_channel
-    if talker.voice_relay_speaker then
+    if talker.cross_server_speaker then
         return true, false
     end
 end)

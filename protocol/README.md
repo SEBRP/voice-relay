@@ -6,7 +6,7 @@ Zero runtime dependencies.
 
 ## Wire format
 
-```
+```text
 [4B magic "SEBV"] [1B version] [1B type] [payload...]
 ```
 
@@ -15,7 +15,7 @@ Voice payload: `[8B SteamID64 LE] [2B channel LE] [raw voice data]`
 ## Packet types
 
 | Type | Value | Direction | Description |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | `Voice` | 0x01 | Module → Daemon → Modules | Voice data with SteamID |
 | `Heartbeat` | 0x02 | Module → Daemon | Keep-alive from game server |
 | `Disconnect` | 0x03 | Both | Graceful deregistration |
@@ -26,5 +26,3 @@ Voice payload: `[8B SteamID64 LE] [2B channel LE] [raw voice data]`
 - **Constants:** `MAGIC`, `VERSION`, `HEADER_SIZE`, `STEAMID_SIZE`, `CHANNEL_SIZE`, `MAX_PACKET_SIZE`
 - **Types:** `PacketType`, `HeaderError` (`TooShort`, `BadMagic`, `VersionMismatch { remote }`, `UnknownType`)
 - **Functions:** `validate_header()`, `build_header()`, `epoch_secs()`
-
-See the [root README](../README.md) for full project documentation.

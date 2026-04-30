@@ -2,8 +2,6 @@
 
 Garry's Mod binary module (`cdylib`) for cross-server voice chat. Hooks `SV_BroadcastVoiceData` in the Source engine to intercept and relay voice packets via UDP.
 
-See the [root README](../README.md) for full architecture, Lua API, bot management, and deployment docs.
-
 ## Platform support
 
 | Platform | Engine discovery | Status |
@@ -35,12 +33,30 @@ Rename the output file and place it in `garrysmod/lua/bin/`:
 ```lua
 require("voice_relay")
 
-voice_relay.Connect("127.0.0.1", 4000)    -- connect to daemon
-voice_relay.IsConnected()                  -- true/false
-voice_relay.CrossServerVoice(sid64, true)  -- enable relay for a player
-voice_relay.SetDebug(true)                 -- toggle verbose logging
-voice_relay.GetDebug()                     -- check debug state
-voice_relay.GetStats()                     -- returns table with connection/relay stats
-voice_relay.DumpIClient()                  -- debug dump of IClient data
-voice_relay.GetEnv(key)                    -- read an environment variable
+voice_relay.Connect("127.0.0.1", 4000)         -- connect to daemon
+voice_relay.IsConnected()                       -- true/false
+voice_relay.CrossServerVoice(sid64, true, ch)   -- enable relay for a player (sid64 string, ch optional uint16)
+voice_relay.GetEnv(key)                         -- read an environment variable
 ```
+
+## PlayerCanHearPlayersVoice
+
+When a remote speaker is active, the module spawns a hidden bot entity and sets two fields on it:
+
+- `talker.cross_server_speaker` — SteamID64 string of the remote player
+- `talker.cross_server_channel` — channel number (uint16) the voice was sent on
+
+Use these in the hook to control who hears the incoming cross-server audio:
+
+```lua
+hook.Add("PlayerCanHearPlayersVoice", "voice_relay_routing", function(listener, talker)
+    local sid = talker.cross_server_speaker
+    if not sid then return end  -- not a cross-server bot, use default behavior
+
+    local channel = talker.cross_server_channel
+    -- return true to let listener hear this speaker, false to suppress
+    return channel == listener.?
+end)
+```
+
+> Suppress the bot in `PlayerCanHearPlayersVoice` by returning `false` when the talker has `cross_server_speaker` set but the listener is not on the right channel. Returning `nil`/nothing falls through to engine default behavior.
