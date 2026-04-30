@@ -4,9 +4,6 @@
 //! `.symtab` but not `.dynsym`), these helpers resolve the symbol by reading
 //! the ELF binary from disk and scanning the full symbol table.
 
-use crate::msg;
-use crate::warn;
-
 use std::sync::OnceLock;
 
 /// Cached engine module info: (file path, load base address).

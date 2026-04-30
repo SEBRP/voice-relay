@@ -122,13 +122,11 @@ impl Receiver {
                             channel,
                             voice_data,
                         });
-                        crate::bots::STAT_PACKETS_RECEIVED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     } else {
                         warn!(
                             "Receiver: queue full ({}/{}), dropping packet from {}",
                             q.len(), MAX_QUEUE_SIZE, speaker_steamid,
                         );
-                        crate::bots::STAT_PACKETS_DROPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
                 } else {
                     warn!("Receiver: failed to lock voice queue (poisoned)");
