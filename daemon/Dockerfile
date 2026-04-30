@@ -37,7 +37,7 @@ RUN --mount=type=secret,id=git_token \
 
 FROM alpine:3.21
 
-RUN adduser -S -H -s /sbin/nologin appuser
+RUN addgroup -S appuser && adduser -S -H -s /sbin/nologin -G appuser appuser
 
 COPY --from=builder /tmp/daemon /usr/local/bin/daemon
 
