@@ -13,25 +13,17 @@ RUN mkdir daemon/src && echo "fn main() {}" > daemon/src/main.rs
 
 WORKDIR /build/daemon
 
-RUN --mount=type=secret,id=git_token \
-    --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/daemon/target \
-    echo "machine github.com login x-access-token password $(cat /run/secrets/git_token)" > ~/.netrc && \
-    chmod 600 ~/.netrc && \
-    CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build --release && \
-    rm ~/.netrc
+    CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build --release
 
 # 3) Copy real source and rebuild (only this layer invalidates on code changes)
 COPY daemon/src/ src/
 RUN touch src/main.rs
 
-RUN --mount=type=secret,id=git_token \
-    --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/daemon/target \
-    echo "machine github.com login x-access-token password $(cat /run/secrets/git_token)" > ~/.netrc && \
-    chmod 600 ~/.netrc && \
     CARGO_NET_GIT_FETCH_WITH_CLI=true cargo build --release && \
-    rm ~/.netrc && \
     cp target/release/voice-relay-daemon /tmp/daemon && \
     strip /tmp/daemon
 

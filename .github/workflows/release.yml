@@ -28,9 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure git credentials
-        run: git config --global url."https://x-access-token:${{ secrets.PRIVATE_TOKEN }}@github.com/".insteadOf "https://github.com/"
-
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib
 
@@ -96,9 +93,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Configure git credentials
-        run: git config --global url."https://x-access-token:${{ secrets.PRIVATE_TOKEN }}@github.com/".insteadOf "https://github.com/"
 
       - name: Install musl tools
         run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -186,5 +180,3 @@ jobs:
           tags: |
             ghcr.io/sebrp/voice-relay:latest
             ghcr.io/sebrp/voice-relay:${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          secrets: |
-            git_token=${{ secrets.PRIVATE_TOKEN }}
