@@ -270,23 +270,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "daemon"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "crossterm",
- "metrics",
- "metrics-exporter-prometheus",
- "multi-server-common",
- "protocol",
- "ratatui",
- "serde",
- "tokio",
- "toml",
- "tracing",
-]
-
-[[package]]
 name = "darling"
 version = "0.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1157,7 +1140,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c80231409c20246a13fddb31776fb942c38553c51e871f8cbd687a4cfb5843d"
 dependencies = [
  "phf_shared",
- "rand 0.8.5",
+ "rand 0.8.8",
 ]
 
 [[package]]
@@ -1230,7 +1213,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "1.1.0"
 
 [[package]]
 name = "quanta"
@@ -1270,9 +1253,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rand"
-version = "0.8.5"
+version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "34af8d1a0e25924bc5b7c43c079c942339d8f0a8b57c39049bef581b46327404"
+checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
 dependencies = [
  "rand_core 0.6.4",
 ]
@@ -2058,6 +2041,23 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "voice-relay-daemon"
+version = "1.1.0"
+dependencies = [
+ "chrono",
+ "crossterm",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "multi-server-common",
+ "protocol",
+ "ratatui",
+ "serde",
+ "tokio",
+ "toml",
+ "tracing",
+]
 
 [[package]]
 name = "vtparse"
